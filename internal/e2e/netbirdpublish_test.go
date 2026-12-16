@@ -77,3 +77,52 @@ func TestFunnelPublisherKeepsTheNetBirdHTTPSURLBehindLogin(t *testing.T) {
 		t.Errorf("services %+v, want one with SSO", s)
 	}
 }
+
+// openService turns off the SSO on the VM's service outside boxcrate, as a set-private whose
+// API call failed leaves it.
+func openService(t *testing.T, h *H) {
+	s := h.NetBirdAPI.Services()[0]
+	s.SSO = false
+	if err := h.NetBirdAPI.Update(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestartClosesTheNetBirdURLOfAPrivateVM(t *testing.T) {
+	h := Start(t, WithNetBirdPublisher())
+	h.SSH("new", "vm1")
+	openService(t, h)
+
+	h.Restart(t)
+
+	if status, loc, _ := h.NetBirdAPI.Fetch(t, "https://vm1.prx.test/", false); status != http.StatusFound || !strings.HasPrefix(loc, meshfake.LoginURL) {
+		t.Errorf("without login: %d, Location %q", status, loc)
+	}
+}
+
+func TestFunnelPublisherClosesAnOpenNetBirdURLOnRestart(t *testing.T) {
+	h := Start(t, WithFunnel(), WithNetBirdProxy())
+	h.SSH("new", "vm1")
+	h.SSH("share", "set-public", "vm1")
+	openService(t, h)
+
+	h.Restart(t)
+
+	if s := h.NetBirdAPI.Services(); len(s) != 1 || !s[0].SSO {
+		t.Errorf("services %+v, want one with SSO", s)
+	}
+}
+
+func TestRmOfAPublicVMOnNetBirdDeletesItsService(t *testing.T) {
+	h := Start(t, WithNetBirdPublisher())
+	h.SSH("new", "vm1")
+	h.SSH("share", "set-public", "vm1")
+
+	if r := h.SSH("rm", "vm1"); r.Exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+
+	if s := h.NetBirdAPI.Services(); len(s) != 0 {
+		t.Errorf("services left: %+v", s)
+	}
+}
