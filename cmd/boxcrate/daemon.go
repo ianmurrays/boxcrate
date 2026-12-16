@@ -29,10 +29,6 @@ func runDaemon(args []string) error {
 	if err != nil {
 		return err
 	}
-	keys, err := cfg.ParseOwnerKeys()
-	if err != nil {
-		return err
-	}
 	secrets, err := cfg.LoadSecrets()
 	if err != nil {
 		return err
@@ -69,7 +65,7 @@ func runDaemon(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: keys, HostKey: hostKey, VMKey: vmKey})
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey})
 	if err != nil {
 		return err
 	}

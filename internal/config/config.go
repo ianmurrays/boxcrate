@@ -51,6 +51,7 @@ func Load(path string) (*Config, error) {
 }
 
 // ParseOwnerKeys parses owner_keys, which are authorized_keys lines. There must be at least one.
+// They seed the store on the daemon's first start only; after that the Lobby's key command manages keys.
 func (c *Config) ParseOwnerKeys() ([]gossh.PublicKey, error) {
 	if len(c.OwnerKeys) == 0 {
 		return nil, errors.New("config: owner_keys is empty")

@@ -60,7 +60,7 @@ func (l *Server) run(s ssh.Session) int {
 		}
 		return 1
 	}
-	c := &Call{Deps: l.deps, Ctx: s.Context(), Out: s, Err: s.Stderr()}
+	c := &Call{Deps: l.deps, Ctx: s.Context(), In: s, Out: s, Err: s.Stderr()}
 	for _, a := range argv[1:] {
 		if a == "--json" || a == "-json" {
 			c.JSON = true

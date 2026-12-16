@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TryStart(t *testing.T, opts ...Option) (*H, error) {
 		Store:     st,
 		VMs:       h.VMs,
 		Meshes:    []mesh.Mesh{h.Mesh},
-		OwnerKeys: []gossh.PublicKey{h.OwnerKey.PublicKey()},
+		OwnerKeys: []string{AuthorizedLine(h.OwnerKey, "owner@test")},
 		HostKey:   NewKey(t),
 		VMKey:     h.VMKey,
 	}
@@ -113,6 +114,10 @@ func (h *H) SSH(args ...string) Result {
 
 // Dial connects to the Lobby's Mesh Device as user with key and runs cmd ("" opens a shell).
 func (h *H) Dial(key gossh.Signer, user, cmd string) (Result, error) {
+	return h.dial(key, user, cmd, nil)
+}
+
+func (h *H) dial(key gossh.Signer, user, cmd string, stdin io.Reader) (Result, error) {
 	c, err := gossh.Dial("tcp", h.Mesh.Addr("boxcrate", ":22"), &gossh.ClientConfig{
 		User:            user,
 		Auth:            []gossh.AuthMethod{gossh.PublicKeys(key)},
@@ -128,7 +133,7 @@ func (h *H) Dial(key gossh.Signer, user, cmd string) (Result, error) {
 	}
 	defer s.Close()
 	var out, errb strings.Builder
-	s.Stdout, s.Stderr = &out, &errb
+	s.Stdin, s.Stdout, s.Stderr = stdin, &out, &errb
 	if cmd == "" {
 		err = s.Shell()
 		if err == nil {
