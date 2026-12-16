@@ -3,6 +3,8 @@ package lobby
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -16,6 +18,8 @@ type vmView struct {
 	DiskGiB     int          `json:"disk_gib"`
 	Port        int          `json:"port"` // the port the Private URLs proxy to
 	PrivateURLs []PrivateURL `json:"private_urls"`
+	// NetBirdHTTPSURL is the VM's NetBird proxy service, behind NetBird SSO.
+	NetBirdHTTPSURL string `json:"netbird_https_url,omitempty"`
 }
 
 // viewVM reads a VM's current state from the backend.
@@ -34,8 +38,20 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 	if err != nil {
 		return vmView{}, err
 	}
+	var https string
+	if c.HTTPSURL != nil {
+		https = c.HTTPSURL(name)
+	}
 	return vmView{
-		Name: name, State: st, CPU: v.CPU, MemoryGiB: v.MemoryGiB, DiskGiB: v.DiskGiB,
+		NetBirdHTTPSURL: https,
+		Name:            name, State: st, CPU: v.CPU, MemoryGiB: v.MemoryGiB, DiskGiB: v.DiskGiB,
 		Port: port, PrivateURLs: c.Devices.URLs(name),
 	}, nil
+}
+
+// printHTTPSURL prints the VM's NetBird HTTPS URL, if it has one.
+func printHTTPSURL(w io.Writer, v vmView) {
+	if v.NetBirdHTTPSURL != "" {
+		fmt.Fprintf(w, "netbird\t%s (port %d, after a NetBird login)\n", v.NetBirdHTTPSURL, v.Port)
+	}
 }

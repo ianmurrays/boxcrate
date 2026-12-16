@@ -69,5 +69,6 @@ func runShareShow(c *Call) error {
 			fmt.Fprintf(w, "%s\t%s\n", u.Mesh, u.URL)
 			fmt.Fprintf(w, "%s\t%s:<3000-9999>\n", u.Mesh, u.URL)
 		}
+		printHTTPSURL(w, v)
 	})
 }

@@ -70,9 +70,14 @@ func runDaemon(args []string) error {
 		meshes = append(meshes, &netbird.Mesh{StateDir: cfg.StateDir, ManagementURL: cfg.NetBird.ManagementURL, SetupKey: secrets.NetBirdSetupKey, PreSharedKey: secrets.NetBirdPreSharedKey, AdminToken: secrets.NetBirdAdminToken})
 	}
 
+	var proxy mesh.ProxyServices
+	if cfg.NetBird.Enabled && cfg.NetBird.ProxyDomain != "" {
+		proxy = netbird.NewServices(cfg.NetBird.ManagementURL, secrets.NetBirdAdminToken)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey})
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, NetBirdProxy: proxy, NetBirdProxyDomain: cfg.NetBird.ProxyDomain})
 	if err != nil {
 		return err
 	}

@@ -47,6 +47,14 @@
 //     With a wrong Tailscale secret as well, it refuses to start with "no Mesh works".
 //     - Enabling later: with a VM made while "netbird" was off, turn it on and restart; the VM
 //     gets an http://<vm>.netbird.cloud URL.
+//     - HTTPS on NetBird: set "proxy_domain" in the netbird config to your proxy domain (such as
+//     prx.example.com) and give the policy port 80 from the proxy cluster too. The "netbird https"
+//     step checks the login redirect. Then by hand, during the test (put a t.Log pause or run
+//     `ssh boxcrate new vm-check` yourself): open https://<vm>.<proxy domain> in a browser, log
+//     in to NetBird, and see the VM's proxied port (`python3 -m http.server 8000` in the VM);
+//     its headers show X-Forwarded-Proto https. `ssh boxcrate share port <vm> 3000` switches it.
+//     Restart the daemon: the dashboard's Reverse Proxy page still has one service for the VM.
+//     After `rm`, the service is gone from that page.
 //
 //  2. From a machine on the tailnet with your key in ssh-agent (the Host itself works too):
 //
@@ -180,7 +188,7 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
-	var privateURL, netbirdURL string                 // from new
+	var privateURL, netbirdURL, netbirdHTTPS string   // from new
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
@@ -193,6 +201,7 @@ func TestRealHost(t *testing.T) {
 		var got struct {
 			Name, State string
 			PrivateURLs []struct{ Mesh, URL string } `json:"private_urls"`
+			HTTPS       string                       `json:"netbird_https_url"`
 		}
 		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Name != name || got.State != vm.Running {
 			t.Fatalf("new --json: %+v, %v", got, err)
@@ -201,6 +210,7 @@ func TestRealHost(t *testing.T) {
 			t.Fatalf("new --json private_urls: %+v", got.PrivateURLs)
 		}
 		privateURL = got.PrivateURLs[0].URL
+		netbirdHTTPS = got.HTTPS
 		for _, u := range got.PrivateURLs {
 			if u.Mesh == "netbird" {
 				netbirdURL = u.URL
@@ -277,6 +287,28 @@ func TestRealHost(t *testing.T) {
 		if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
 			t.Fatalf("%s: %d %q", netbirdURL, status, body)
 		}
+	})
+
+	t.Run("netbird https", func(t *testing.T) {
+		if os.Getenv("BOXCRATE_NETBIRD") == "" || netbirdHTTPS == "" {
+			t.Skip("set BOXCRATE_NETBIRD=1 and netbird.proxy_domain in the config")
+		}
+		// From anywhere, without a NetBird login: NetBird's proxy redirects to its login. The
+		// first request may wait for the certificate, so retry for a while.
+		c := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		var status int
+		var lastErr error
+		for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+			resp, err := c.Get(netbirdHTTPS + "/")
+			if lastErr = err; err != nil {
+				continue
+			}
+			resp.Body.Close()
+			if status = resp.StatusCode; status >= 300 && status < 400 && resp.Header.Get("Location") != "" {
+				return
+			}
+		}
+		t.Fatalf("%s: want a redirect to the NetBird login, got %d, %v", netbirdHTTPS, status, lastErr)
 	})
 
 	t.Run("ls", func(t *testing.T) {

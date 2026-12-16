@@ -20,7 +20,7 @@ const DefaultPath = "/etc/boxcrate/config.json"
 //	  "secrets_file": "/etc/boxcrate/secrets.json",
 //	  "owner_keys": ["ssh-ed25519 AAAA... me@laptop"],
 //	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
-//	  "netbird": {"enabled": true, "management_url": "https://api.netbird.io"}
+//	  "netbird": {"enabled": true, "management_url": "https://api.netbird.io", "proxy_domain": "prx.example.com"}
 //	}
 type Config struct {
 	StateDir    string    `json:"state_dir"`
@@ -36,6 +36,9 @@ type NetBird struct {
 	Enabled bool `json:"enabled"`
 	// ManagementURL is the management server and REST API, without "/api".
 	ManagementURL string `json:"management_url"`
+	// ProxyDomain is the Owner's NetBird proxy domain. When set, every VM gets an HTTPS URL
+	// <vm>.<proxy_domain> as a NetBird proxy service behind NetBird SSO.
+	ProxyDomain string `json:"proxy_domain"`
 }
 
 type Tailscale struct {

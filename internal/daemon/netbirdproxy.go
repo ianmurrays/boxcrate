@@ -1,0 +1,88 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/ianmurrays/boxcrate/internal/mesh"
+	"github.com/ianmurrays/boxcrate/internal/store"
+)
+
+// serviceTargetPort is the port on the VM's NetBird Mesh Device that the VM's proxy service
+// targets: the plain-HTTP Private URL, which goes to the VM's proxied port. So `share port`
+// needs no API call.
+const serviceTargetPort = 80
+
+// hasNetBird reports whether the VM has a running device on the NetBird Mesh.
+func hasNetBird(devs []vmDevice) bool {
+	for _, v := range devs {
+		if v.mesh == "netbird" {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureService makes the VM's NetBird proxy service target its NetBird device: it creates the
+// service if the store has none or NetBird lost it, and re-points it if the device's peer
+// changed, as it does when NetBird deletes an ephemeral peer that was offline. It keeps the
+// service's SSO setting.
+func (d *vmDevices) ensureService(ctx context.Context, name string) error {
+	peer, err := d.services.PeerID(ctx, name)
+	if err != nil {
+		return fmt.Errorf("netbird proxy service: find the peer of %s: %w", name, err)
+	}
+	want := mesh.ProxyService{Name: name, Domain: name + "." + d.proxyDomain, PeerID: peer, Port: serviceTargetPort, SSO: true}
+	id, err := d.store.NetBirdService(ctx, name)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		have, err := d.services.Get(ctx, id)
+		if err == nil {
+			want.ID, want.SSO = id, have.SSO
+			if have == want {
+				return nil
+			}
+			return d.services.Update(ctx, want)
+		}
+		if !errors.Is(err, mesh.ErrNoService) {
+			return fmt.Errorf("netbird proxy service: %w", err)
+		}
+	}
+	if id, err = d.services.Create(ctx, want); err != nil {
+		return fmt.Errorf("netbird proxy service: create: %w", err)
+	}
+	if err := d.store.SetNetBirdService(ctx, name, id); err != nil {
+		return errors.Join(err, d.services.Delete(context.WithoutCancel(ctx), id))
+	}
+	return nil
+}
+
+// removeService deletes the VM's NetBird proxy service, if it has one.
+func (d *vmDevices) removeService(ctx context.Context, name string) error {
+	if d.services == nil {
+		return nil
+	}
+	id, err := d.store.NetBirdService(ctx, name)
+	if errors.Is(err, store.ErrNotFound) || err == nil && id == "" {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := d.services.Delete(ctx, id); err != nil && !errors.Is(err, mesh.ErrNoService) {
+		return fmt.Errorf("delete the netbird proxy service of %s: %w", name, err)
+	}
+	return d.store.SetNetBirdService(ctx, name, "")
+}
+
+// httpsURL returns the VM's NetBird HTTPS URL, or "" when its service is not up.
+func (d *vmDevices) httpsURL(name string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.services == nil || !d.withService[name] {
+		return ""
+	}
+	return "https://" + name + "." + d.proxyDomain
+}

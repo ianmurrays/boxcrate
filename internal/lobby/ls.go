@@ -36,6 +36,9 @@ func runLs(c *Call) error {
 				}
 				urls = append(urls, u.URL)
 			}
+			if v.NetBirdHTTPSURL != "" {
+				urls = append(urls, v.NetBirdHTTPSURL)
+			}
 			fmt.Fprintf(tw, "%s\t%s\t%d\t%dGiB\t%dGiB\t%d\t%s\n", v.Name, v.State, v.CPU, v.MemoryGiB, v.DiskGiB, v.Port, strings.Join(urls, " "))
 		}
 		tw.Flush()

@@ -29,6 +29,10 @@ type Options struct {
 	HostKey   gossh.Signer
 	// VMKey is the key the Lobby logs in to each VM's sshd with, as ubuntu.
 	VMKey gossh.Signer
+	// NetBirdProxy, when set with NetBirdProxyDomain, gives every VM an HTTPS URL as a NetBird
+	// proxy service at <vm>.<NetBirdProxyDomain>, behind NetBird SSO.
+	NetBirdProxy       mesh.ProxyServices
+	NetBirdProxyDomain string // such as "prx.example.com"
 }
 
 // Daemon is a running boxcrate.
@@ -51,8 +55,11 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		ok, err := o.Store.HasKey(context.Background(), gossh.FingerprintSHA256(k))
 		return err == nil && ok
 	}
-	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}}
-	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms})}
+	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}, withService: map[string]bool{}}
+	if o.NetBirdProxy != nil && o.NetBirdProxyDomain != "" {
+		vms.services, vms.proxyDomain = o.NetBirdProxy, o.NetBirdProxyDomain
+	}
+	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL})}
 	// Each Mesh that fails is logged and skipped, so one outage doesn't take down the others.
 	var failed error
 	var lns []net.Listener

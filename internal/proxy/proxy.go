@@ -26,6 +26,15 @@ func New(vm string, port func(context.Context) (int, error), dial func(ctx conte
 			// As on exe.dev: any prior X-Forwarded-For value plus the client's address.
 			r.Out.Header["X-Forwarded-For"] = r.In.Header["X-Forwarded-For"]
 			r.SetXForwarded()
+			// Plain HTTP arrives only on NetBird, where NetBird's proxy service sends the browser's
+			// https and public host: pass them through so apps build https URLs.
+			if r.In.TLS == nil {
+				for _, h := range []string{"X-Forwarded-Proto", "X-Forwarded-Host"} {
+					if v := r.In.Header.Get(h); v != "" {
+						r.Out.Header.Set(h, v)
+					}
+				}
+			}
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {

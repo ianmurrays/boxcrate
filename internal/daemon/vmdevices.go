@@ -23,8 +23,12 @@ type vmDevices struct {
 	store  *store.Store
 	vms    vm.Backend
 
-	mu      sync.Mutex
-	running map[string][]vmDevice // by VM name
+	services    mesh.ProxyServices // nil without NetBird proxy services
+	proxyDomain string
+
+	mu          sync.Mutex
+	running     map[string][]vmDevice // by VM name
+	withService map[string]bool       // VMs whose NetBird proxy service targets their device
 }
 
 type vmDevice struct {
@@ -47,9 +51,19 @@ func (d *vmDevices) Add(ctx context.Context, name string) error {
 		}
 		added = append(added, v)
 	}
+	service := d.services != nil && hasNetBird(added)
+	if service {
+		if err := d.ensureService(ctx, name); err != nil {
+			for _, a := range added {
+				err = errors.Join(err, a.remove(context.WithoutCancel(ctx)))
+			}
+			return err
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.running[name] = added
+	d.withService[name] = service
 	return nil
 }
 
@@ -65,9 +79,17 @@ func (d *vmDevices) rejoin(ctx context.Context, name string) {
 		}
 		added = append(added, v)
 	}
+	service := d.services != nil && hasNetBird(added)
+	if service {
+		if err := d.ensureService(ctx, name); err != nil {
+			log.Printf("boxcrate: %s: NetBird HTTPS URL is down: %v", name, err)
+			service = false
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.running[name] = added
+	d.withService[name] = service
 }
 
 // join joins the VM's device on m and serves its proxy there. If m gives the device another
@@ -96,8 +118,9 @@ func (d *vmDevices) Remove(ctx context.Context, name string) error {
 	d.mu.Lock()
 	devs := d.running[name]
 	delete(d.running, name)
+	delete(d.withService, name)
 	d.mu.Unlock()
-	var err error
+	err := d.removeService(ctx, name)
 	for _, v := range devs {
 		err = errors.Join(err, v.remove(ctx))
 	}
@@ -136,6 +159,7 @@ func (d *vmDevices) close() error {
 		}
 	}
 	d.running = map[string][]vmDevice{}
+	d.withService = map[string]bool{}
 	return err
 }
 

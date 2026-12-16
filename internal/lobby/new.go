@@ -87,6 +87,7 @@ func runNew(c *Call) error {
 			}
 			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
 		}
+		printHTTPSURL(w, v)
 	})
 }
 

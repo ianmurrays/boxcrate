@@ -26,12 +26,14 @@ import (
 
 // H is one running daemon under test.
 type H struct {
-	t        *testing.T
-	VMs      *vmfake.Backend
-	Mesh     *meshfake.Mesh
-	NetBird  *meshfake.Mesh // nil unless started WithNetBird
-	OwnerKey gossh.Signer
-	VMKey    gossh.Signer // the key boxcrate logs in to VMs with
+	t       *testing.T
+	VMs     *vmfake.Backend
+	Mesh    *meshfake.Mesh
+	NetBird *meshfake.Mesh // nil unless started WithNetBird
+	// NetBirdAPI is the fake NetBird API and proxy cluster; nil unless started WithNetBirdProxy.
+	NetBirdAPI *meshfake.ProxyServices
+	OwnerKey   gossh.Signer
+	VMKey      gossh.Signer // the key boxcrate logs in to VMs with
 
 	opts   daemon.Options // as last started, for Restart
 	daemon *daemon.Daemon
