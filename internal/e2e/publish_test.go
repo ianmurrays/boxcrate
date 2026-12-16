@@ -242,3 +242,22 @@ func TestSetPublicAndSetPrivateRefuseBadInput(t *testing.T) {
 		t.Errorf("no vm: exit %d, stderr %q", r.Exit, r.Stderr)
 	}
 }
+
+func TestCopyOfAPublicVMStartsPrivate(t *testing.T) {
+	h := Start(t, WithFunnel())
+	h.SSH("new", "vm1")
+	h.SSH("share", "set-public", "vm1")
+
+	if r := h.SSH("cp", "vm1", "vm2"); r.Exit != 0 {
+		t.Fatalf("cp: exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+
+	var got shown
+	h.SSH("share", "show", "vm2", "--json").JSON(t, &got)
+	if got != (shown{"private", ""}) {
+		t.Errorf("copy: %+v", got)
+	}
+	if _, err := h.Outside().Get("https://vm2.tailscale.test/"); err == nil {
+		t.Error("copy reachable from outside")
+	}
+}
