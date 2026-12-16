@@ -22,7 +22,11 @@ func Run(steps []Step, notes []string, in io.Reader, out io.Writer, apply func(S
 	for i, s := range steps {
 		fmt.Fprintf(out, "\nStep %d of %d: %s\n", i+1, len(steps), s.Title)
 		for _, f := range s.Files {
-			fmt.Fprintf(out, "  write %s:\n%s", f.Path, indent(f.Content))
+			if f.Secret {
+				fmt.Fprintf(out, "  write %s (root only, content not shown)\n", f.Path)
+			} else {
+				fmt.Fprintf(out, "  write %s:\n%s", f.Path, indent(f.Content))
+			}
 		}
 		for _, c := range s.Commands {
 			if c.Stdin == "" {

@@ -8,7 +8,7 @@ import (
 
 var twoSteps = []Step{
 	{Title: "Add rules", Commands: []Command{cmd("ufw", "allow", "in", "on", "incusbr0", "to", "any", "port", "53")}},
-	{Title: "Write unit", Files: []File{{"/etc/systemd/system/x.service", "[Unit]\nDescription=x\n"}}, Commands: []Command{{Args: []string{"incus", "admin", "init", "--preseed"}, Stdin: "networks: []\n"}}},
+	{Title: "Write unit", Files: []File{{Path: "/etc/systemd/system/x.service", Content: "[Unit]\nDescription=x\n"}}, Commands: []Command{{Args: []string{"incus", "admin", "init", "--preseed"}, Stdin: "networks: []\n"}}},
 }
 
 func TestRunShowsEachStepAndMakesItOnlyAfterYes(t *testing.T) {

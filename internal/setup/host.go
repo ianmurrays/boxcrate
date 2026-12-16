@@ -3,9 +3,12 @@ package setup
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -38,6 +41,14 @@ func Gather() (Facts, error) {
 	f.KVM = err == nil
 	_, err = os.Stat(config.DefaultPath)
 	f.Config = err == nil
+	cfg, _, err := Current()
+	if err != nil {
+		return f, err
+	}
+	for _, path := range []string{config.DefaultPath, cfg.SecretsFile} {
+		b, _ := os.ReadFile(path)
+		f.Files[path] = string(b)
+	}
 
 	if f.Incus = installed("incus"); f.Incus {
 		_, err := output("incus", "query", "/1.0/storage-pools/"+Pool)
@@ -106,13 +117,65 @@ func Gather() (Facts, error) {
 	return f, err
 }
 
+// Current reads the config and secrets a previous setup wrote, or returns empty ones with the
+// default secrets path.
+func Current() (config.Config, config.Secrets, error) {
+	cfg := config.Config{SecretsFile: "/etc/boxcrate/secrets.json"}
+	var sec config.Secrets
+	if err := readJSON(config.DefaultPath, &cfg); err != nil {
+		return cfg, sec, err
+	}
+	return cfg, sec, readJSON(cfg.SecretsFile, &sec)
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// InstallerAuthorizedKeys reads ~/.ssh/authorized_keys of the user who ran sudo, or of the
+// current user without sudo. A missing file reads as empty.
+func InstallerAuthorizedKeys() (string, error) {
+	u, err := user.Current()
+	if name := os.Getenv("SUDO_USER"); name != "" {
+		u, err = user.Lookup(name)
+	}
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(filepath.Join(u.HomeDir, ".ssh", "authorized_keys"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(b), err
+}
+
 // Apply makes one step on the Host: it writes the files, then runs the commands in order.
 func Apply(s Step) error {
 	for _, file := range s.Files {
 		if err := os.MkdirAll(filepath.Dir(file.Path), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(file.Path, []byte(file.Content), 0o644); err != nil {
+		mode := os.FileMode(0o644)
+		if file.Secret {
+			mode = 0o600
+		}
+		// A new file and a rename: WriteFile would keep the mode of an existing, readable file.
+		tmp := file.Path + ".tmp"
+		os.Remove(tmp)
+		if err := os.WriteFile(tmp, []byte(file.Content), mode); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, file.Path); err != nil {
 			return err
 		}
 	}

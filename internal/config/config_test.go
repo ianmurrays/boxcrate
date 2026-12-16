@@ -60,3 +60,12 @@ func TestLoadChecksPublisher(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadChecksTheNetBirdPublisher(t *testing.T) {
+	if _, err := Load(write(t, "c.json", `{"owner_keys":["`+key+`"],"netbird":{"enabled":true,"proxy_domain":"prx.example.com"},"publisher":"netbird"}`, 0o644)); err != nil {
+		t.Errorf("with a proxy domain: %v", err)
+	}
+	if _, err := Load(write(t, "c.json", `{"owner_keys":["`+key+`"],"netbird":{"enabled":true},"publisher":"netbird"}`, 0o644)); err == nil || !strings.Contains(err.Error(), "proxy_domain") {
+		t.Errorf("without a proxy domain: %v", err)
+	}
+}

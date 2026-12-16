@@ -4,6 +4,7 @@
 package setup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -42,8 +43,15 @@ type Facts struct {
 
 // Options are the Owner's choices.
 type Options struct {
-	PoolGiB     int // size of the loop file behind the storage pool
-	SubnetStart int // first 10.x.y candidate, as x<<8|y
+	PoolGiB     int      // size of the loop file behind the storage pool
+	SubnetStart int      // first 10.x.y candidate, as x<<8|y
+	Install     *Install // the config and secrets to write; nil leaves them alone
+}
+
+// Install is what the daemon reads: the config at config.DefaultPath and the secrets file it names.
+type Install struct {
+	Config  config.Config
+	Secrets config.Secrets
 }
 
 // Step is one change to the Host: files to write, then commands to run.
@@ -53,7 +61,10 @@ type Step struct {
 	Commands []Command
 }
 
-type File struct{ Path, Content string }
+type File struct {
+	Path, Content string
+	Secret        bool // written readable by root only, and never printed
+}
 
 type Command struct {
 	Args  []string
@@ -102,17 +113,23 @@ func Plan(f Facts, o Options) (steps []Step, notes []string, err error) {
 	}
 
 	if f.Docker {
-		if s := unitStep(f, "Keep VMs on "+Bridge+" away from Docker, also after a reboot", DockerUserUnitPath, dockerUserUnit(f.Uplink), true); s != nil {
+		if s := unitStep(f, "Keep VMs on "+Bridge+" away from Docker, also after a reboot", DockerUserUnitPath, dockerUserUnit(f.Uplink), true, false); s != nil {
 			steps = append(steps, *s)
 		}
 	} else {
 		notes = append(notes, "Docker is not installed: no DOCKER-USER rule. Run setup again after installing Docker.")
 	}
 
-	if !f.Config {
+	write := installStep(f, o.Install)
+	if write != nil {
+		steps = append(steps, *write)
+	}
+	configured := f.Config || o.Install != nil
+	if !configured {
 		notes = append(notes, "No "+config.DefaultPath+" yet: the daemon is enabled but not started. Start it with systemctl start "+DaemonUnit+" once the config exists.")
 	}
-	if s := unitStep(f, "Install and start the boxcrate daemon", DaemonUnitPath, daemonUnit(f.Binary), f.Config); s != nil {
+	// The daemon reads its config only at start, so a new config restarts it.
+	if s := unitStep(f, "Install and start the boxcrate daemon", DaemonUnitPath, daemonUnit(f.Binary), configured, write != nil); s != nil {
 		steps = append(steps, *s)
 	}
 	return steps, notes, nil
@@ -159,17 +176,32 @@ func incusStep(f Facts, o Options) (*Step, error) {
 	}, nil
 }
 
-// unitStep writes, enables and (if start) restarts a systemd unit, unless it is already so.
-func unitStep(f Facts, title, path, content string, start bool) *Step {
+// installStep writes the config and the secrets, unless both are already so.
+func installStep(f Facts, i *Install) *Step {
+	if i == nil {
+		return nil
+	}
+	c, _ := json.MarshalIndent(i.Config, "", "  ")
+	s, _ := json.MarshalIndent(i.Secrets, "", "  ")
+	files := []File{{Path: config.DefaultPath, Content: string(c) + "\n"}, {Path: i.Config.SecretsFile, Content: string(s) + "\n", Secret: true}}
+	if f.Files[files[0].Path] == files[0].Content && f.Files[files[1].Path] == files[1].Content {
+		return nil
+	}
+	return &Step{Title: "Write the config and the secrets", Files: files}
+}
+
+// unitStep writes, enables and (if start) restarts a systemd unit, unless it is already so and
+// restart is false.
+func unitStep(f Facts, title, path, content string, start, restart bool) *Step {
 	unit := path[strings.LastIndex(path, "/")+1:]
-	if f.Files[path] == content && f.Enabled[unit] && (!start || f.Active[unit]) {
+	if f.Files[path] == content && f.Enabled[unit] && (!start || f.Active[unit]) && !restart {
 		return nil
 	}
 	cs := []Command{cmd("systemctl", "daemon-reload"), cmd("systemctl", "enable", unit)}
 	if start {
 		cs = append(cs, cmd("systemctl", "restart", unit))
 	}
-	return &Step{Title: title, Files: []File{{path, content}}, Commands: cs}
+	return &Step{Title: title, Files: []File{{Path: path, Content: content}}, Commands: cs}
 }
 
 func dockerUserUnit(uplink string) string {

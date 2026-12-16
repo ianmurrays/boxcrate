@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"golang.org/x/term"
 
 	"github.com/ianmurrays/boxcrate/internal/setup"
 )
@@ -42,11 +45,34 @@ func runSetup(args []string) error {
 			}
 		}
 	}
-	// Start the subnet search at a random 10.100-199.y, away from the low 10.x ranges that home
-	// networks and VPNs tend to use.
-	steps, notes, err := setup.Plan(f, setup.Options{PoolGiB: *poolGiB, SubnetStart: 100<<8 + rand.IntN(100<<8)})
+
+	cfg, sec, err := setup.Current()
 	if err != nil {
 		return err
 	}
-	return setup.Run(steps, notes, in, os.Stdout, setup.Apply)
+	oldKey := sec.NetBirdSetupKey
+	keys, err := setup.InstallerAuthorizedKeys()
+	if err != nil {
+		return err
+	}
+	p := &setup.Prompt{In: in, Out: os.Stdout}
+	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
+		p.ReadSecret = func() (string, error) { b, err := term.ReadPassword(fd); return string(b), err }
+	}
+	deps := setup.MeshDeps{AuthorizedKeys: keys, NetBird: func(url, token string) setup.NetBirdAPI { return setup.NewNetBird(url, token) }}
+	if cfg, sec, err = setup.Configure(context.Background(), p, deps, cfg, sec); err != nil {
+		return err
+	}
+
+	// Start the subnet search at a random 10.100-199.y, away from the low 10.x ranges that home
+	// networks and VPNs tend to use.
+	steps, notes, err := setup.Plan(f, setup.Options{PoolGiB: *poolGiB, SubnetStart: 100<<8 + rand.IntN(100<<8), Install: &setup.Install{Config: cfg, Secrets: sec}})
+	if err != nil {
+		return err
+	}
+	err = setup.Run(steps, notes, in, os.Stdout, setup.Apply)
+	if err != nil && sec.NetBirdSetupKey != oldKey {
+		fmt.Println("The NetBird setup key boxcrate created was not saved: delete it in the NetBird dashboard under Setup Keys.")
+	}
+	return err
 }

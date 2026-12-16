@@ -24,7 +24,8 @@ const DefaultPath = "/etc/boxcrate/config.json"
 //	  "publisher": "tailscale-funnel"
 //	}
 //
-// publisher is "" (no Publisher: no VM can be public) or "tailscale-funnel".
+// publisher is "" (no Publisher: no VM can be public), "tailscale-funnel" or "netbird" (the
+// NetBird proxy service drops NetBird SSO).
 type Config struct {
 	StateDir    string    `json:"state_dir"`
 	SecretsFile string    `json:"secrets_file"`
@@ -75,8 +76,12 @@ func Load(path string) (*Config, error) {
 		if !c.Tailscale.Enabled {
 			return nil, errors.New("config: publisher tailscale-funnel needs tailscale enabled")
 		}
+	case "netbird":
+		if !c.NetBird.Enabled || c.NetBird.ProxyDomain == "" {
+			return nil, errors.New("config: publisher netbird needs netbird enabled with a proxy_domain")
+		}
 	default:
-		return nil, fmt.Errorf("config: unknown publisher %q; use \"tailscale-funnel\" or leave it out", c.Publisher)
+		return nil, fmt.Errorf("config: unknown publisher %q; use \"tailscale-funnel\", \"netbird\" or leave it out", c.Publisher)
 	}
 	return c, nil
 }

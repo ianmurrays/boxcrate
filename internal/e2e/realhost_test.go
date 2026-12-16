@@ -104,6 +104,7 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
+	"github.com/ianmurrays/boxcrate/internal/config"
 	"github.com/ianmurrays/boxcrate/internal/setup"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
@@ -694,13 +695,47 @@ func TestRealHostSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Binary = "/usr/local/bin/boxcrate" // the test binary is not the installed one
-	steps, notes, err := setup.Plan(f, setup.Options{PoolGiB: 100})
+	// Re-running setup with Enter for every question keeps the config and secrets as they are.
+	cfg, sec, err := setup.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, notes, err := setup.Plan(f, setup.Options{PoolGiB: 100, Install: &setup.Install{Config: cfg, Secrets: sec}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("notes: %q", notes)
 	for _, s := range steps {
 		t.Errorf("setup would still: %s", s.Title)
+	}
+
+	// The daemon can read what setup wrote, and the secrets are root-only (LoadSecrets checks).
+	c, err := config.Load(config.DefaultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.LoadSecrets(); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(c.SecretsFile); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("%s: mode %v, %v; want 0600", c.SecretsFile, fi.Mode().Perm(), err)
+	}
+
+	// NetBird: the group exists, names are exact, and some policy reaches the group. Check by eye
+	// too: the dashboard's Setup Keys page shows one reusable, ephemeral key "boxcrate" with
+	// auto-group boxcrate, and the Peers page shows VM devices in the group boxcrate.
+	if c.NetBird.Enabled {
+		nb := setup.NewNetBird(c.NetBird.ManagementURL, sec.NetBirdAdminToken)
+		group, err := nb.GroupID(t.Context(), setup.Group)
+		if err != nil || group == "" {
+			t.Fatalf("NetBird group %s: %q, %v", setup.Group, group, err)
+		}
+		if on, err := nb.RejectsNameCollisions(t.Context()); err != nil || !on {
+			t.Errorf("peer_hostname_collision_rejected: %v, %v; new fails on NetBird without it", on, err)
+		}
+		if p, err := nb.PolicyReaching(t.Context(), group); err != nil || p == "" {
+			t.Errorf("no NetBird policy reaches %s: %v", setup.Group, err)
+		}
 	}
 }
 
