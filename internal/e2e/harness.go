@@ -29,6 +29,9 @@ type H struct {
 	VMs      *vmfake.Backend
 	Mesh     *meshfake.Mesh
 	OwnerKey gossh.Signer
+
+	opts   daemon.Options // as last started, for Restart
+	daemon *daemon.Daemon
 }
 
 // Option changes the daemon's options before it starts.
@@ -63,11 +66,13 @@ func TryStart(t *testing.T, opts ...Option) (*H, error) {
 	for _, opt := range opts {
 		opt(h, &o)
 	}
+	h.opts = o
 	d, err := daemon.Start(context.Background(), o)
 	if err != nil {
 		return h, err
 	}
-	t.Cleanup(func() { d.Close() })
+	h.daemon = d
+	t.Cleanup(func() { h.daemon.Close() })
 	return h, nil
 }
 

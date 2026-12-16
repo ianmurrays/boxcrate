@@ -16,7 +16,8 @@
 //     sudo /tmp/boxcrate daemon -config /etc/boxcrate/config.json
 //
 //     The tailnet policy needs tag:boxcrate in tagOwners and a grant from your devices to
-//     tag:boxcrate on port 22. Wait for "Lobby is up".
+//     tag:boxcrate on ports 22, 443 and 3000-9999, and the tailnet needs MagicDNS and HTTPS
+//     certificates. Wait for "Lobby is up".
 //
 //  2. From a machine on the tailnet with your key in ssh-agent (the Host itself works too):
 //
@@ -39,11 +40,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
@@ -100,6 +104,7 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	var privateURL string                             // from new
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
@@ -107,13 +112,38 @@ func TestRealHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got struct{ Name, State string }
+		var got struct {
+			Name, State string
+			PrivateURLs []struct{ Mesh, URL string } `json:"private_urls"`
+		}
 		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Name != name || got.State != vm.Running {
 			t.Fatalf("new --json: %+v, %v", got, err)
 		}
+		if len(got.PrivateURLs) == 0 || !strings.HasPrefix(got.PrivateURLs[0].URL, "https://"+name+".") {
+			t.Fatalf("new --json private_urls: %+v", got.PrivateURLs)
+		}
+		privateURL = got.PrivateURLs[0].URL
 		if incus != nil {
 			if st, err := incus.State(t.Context(), name); err != nil || st != vm.Running {
 				t.Fatalf("incus state %q, %v", st, err)
+			}
+		}
+	})
+
+	t.Run("private URL", func(t *testing.T) {
+		// A fresh VM serves nothing on port 8000, so the proxy's own 502 over a certificate the
+		// default trust store accepts shows trusted HTTPS, the Mesh Device and the proxy. The first
+		// request on a new device waits for Let's Encrypt.
+		c := &http.Client{Timeout: 2 * time.Minute}
+		for _, u := range []string{privateURL, privateURL + ":3000"} {
+			resp, err := c.Get(u + "/")
+			if err != nil {
+				t.Fatalf("%s: %v", u, err)
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(b), "nothing answered on port") {
+				t.Fatalf("%s: %d %q", u, resp.StatusCode, b)
 			}
 		}
 	})
@@ -142,6 +172,12 @@ func TestRealHost(t *testing.T) {
 		out, _, _ := realSSH(t, nil, "ls", "--json")
 		if strings.Contains(out, name) {
 			t.Fatalf("%s still listed", name)
+		}
+		// Check by eye too: `tailscale status` no longer shows the VM's device.
+		if privateURL != "" {
+			if _, err := (&http.Client{Timeout: 10 * time.Second}).Get(privateURL + "/"); err == nil {
+				t.Errorf("%s still answers after rm", privateURL)
+			}
 		}
 		if incus != nil {
 			if _, err := incus.State(t.Context(), name); !errors.Is(err, vm.ErrNotFound) {

@@ -45,14 +45,23 @@ func runNew(c *Call) error {
 		}
 		return errors.Join(err, c.Store.DeleteVM(ctx, name))
 	}
+	// Join the Mesh Devices first: it is the name check on every Mesh, and cheap to undo.
+	if err := c.Devices.Add(ctx, name); err != nil {
+		return errors.Join(err, c.Store.DeleteVM(ctx, name))
+	}
 	if err := c.VMs.Create(ctx, vm.Spec{Name: name}); err != nil {
 		// The VM may exist but have failed to start; remove it so no half-made VM is left behind.
-		err = errors.Join(err, c.VMs.Delete(ctx, name), c.Store.DeleteVM(ctx, name))
+		err = errors.Join(err, c.VMs.Delete(ctx, name), c.Devices.Remove(ctx, name), c.Store.DeleteVM(ctx, name))
 		return fmt.Errorf("create %s: %w", name, err)
 	}
 	v, err := c.viewVM(ctx, name)
 	if err != nil {
 		return err
 	}
-	return c.Print(v, func(w io.Writer) { fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State) })
+	return c.Print(v, func(w io.Writer) {
+		fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State)
+		for _, u := range v.PrivateURLs {
+			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
+		}
+	})
 }

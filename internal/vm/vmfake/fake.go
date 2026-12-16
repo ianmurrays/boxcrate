@@ -12,8 +12,9 @@ import (
 
 // Backend is an in-memory vm.Backend.
 type Backend struct {
-	mu  sync.Mutex
-	vms map[string]string // name -> state
+	mu      sync.Mutex
+	vms     map[string]string // name -> state
+	servers map[string]string // "<vm>:<port>" -> address of a dev server, from Serve
 
 	// FailCreate, when set, makes Create return it without creating the VM.
 	FailCreate error

@@ -4,6 +4,7 @@ package vm
 import (
 	"context"
 	"errors"
+	"net"
 )
 
 // ErrNotFound means the backend has no VM of that name.
@@ -28,4 +29,6 @@ type Backend interface {
 	State(ctx context.Context, name string) (string, error)
 	// Delete stops and deletes the VM. A missing VM is not an error.
 	Delete(ctx context.Context, name string) error
+	// Dial opens a TCP connection to a port in the VM.
+	Dial(ctx context.Context, name string, port int) (net.Conn, error)
 }

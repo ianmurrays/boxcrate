@@ -9,8 +9,10 @@ import (
 
 // vmView is a VM as new and ls print it. Its JSON form is part of the Lobby's contract.
 type vmView struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
+	Name        string       `json:"name"`
+	State       string       `json:"state"`
+	Port        int          `json:"port"` // the port the Private URLs proxy to
+	PrivateURLs []PrivateURL `json:"private_urls"`
 }
 
 // viewVM reads a VM's current state from the backend.
@@ -21,5 +23,9 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 	} else if err != nil {
 		return vmView{}, err
 	}
-	return vmView{Name: name, State: st}, nil
+	port, err := c.Store.Port(ctx, name)
+	if err != nil {
+		return vmView{}, err
+	}
+	return vmView{Name: name, State: st, Port: port, PrivateURLs: c.Devices.URLs(name)}, nil
 }

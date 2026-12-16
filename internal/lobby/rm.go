@@ -34,6 +34,9 @@ func runRm(c *Call) error {
 			errs = append(errs, fmt.Errorf("delete %s: %w", name, err))
 			continue
 		}
+		if err := c.Devices.Remove(c.Ctx, name); err != nil {
+			errs = append(errs, fmt.Errorf("remove the Mesh Devices of %s: %w", name, err))
+		}
 		if err := c.Store.DeleteVM(c.Ctx, name); err != nil {
 			errs = append(errs, err)
 			continue

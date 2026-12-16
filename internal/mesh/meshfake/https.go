@@ -1,0 +1,113 @@
+package meshfake
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"fmt"
+	"math/big"
+	"net"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/ianmurrays/boxcrate/internal/mesh"
+)
+
+// certOnce is one self-signed certificate for "*.<mesh>.test", made on first use.
+type certOnce struct {
+	once sync.Once
+	cert tls.Certificate
+	pool *x509.CertPool
+}
+
+func (m *Mesh) certificate() *certOnce {
+	m.cert.once.Do(func() {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			panic(err)
+		}
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(1),
+			Subject:               pkix.Name{CommonName: m.name},
+			DNSNames:              []string{"*." + m.name + ".test"},
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(24 * time.Hour),
+			IsCA:                  true,
+			BasicConstraintsValid: true,
+			KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+			ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			panic(err)
+		}
+		leaf, _ := x509.ParseCertificate(der)
+		m.cert.cert = tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+		m.cert.pool = x509.NewCertPool()
+		m.cert.pool.AddCert(leaf)
+	})
+	return &m.cert
+}
+
+// CertPool trusts the certificate of every device on the Mesh, as the Owner's devices trust
+// Let's Encrypt.
+func (m *Mesh) CertPool() *x509.CertPool { return m.certificate().pool }
+
+func (d *Device) ListenHTTPS() (net.Listener, error) {
+	d.m.mu.Lock()
+	defer d.m.mu.Unlock()
+	if d.https != nil {
+		return nil, fmt.Errorf("%s: HTTPS listener already open", d.name)
+	}
+	d.https = mesh.NewConnListener(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443})
+	return d.https, nil
+}
+
+// DialContext connects to "<fqdn>:<port>" on the Mesh, as an Owner's device would. Only a
+// device's HTTPS ports answer.
+func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error) {
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.ParseUint(p, 10, 16)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	var ln *mesh.ConnListener
+	for _, d := range m.devices {
+		if d.FQDN() == host {
+			ln = d.https
+		}
+	}
+	m.mu.Unlock()
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("%s: connection refused", addr)}
+	if ln == nil || !mesh.HTTPSPort(uint16(port)) {
+		return nil, refused
+	}
+	client, server := net.Pipe()
+	srv := tls.Server(pipeConn{server, int(port)},
+		&tls.Config{Certificates: []tls.Certificate{m.certificate().cert}})
+	select {
+	case <-ln.Done():
+		return nil, refused
+	default:
+	}
+	go ln.Push(srv)
+	return client, nil
+}
+
+// pipeConn is the device's side of a connection from the Owner's device at 127.0.0.1.
+type pipeConn struct {
+	net.Conn
+	port int
+}
+
+func (c pipeConn) LocalAddr() net.Addr  { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: c.port} }
+func (c pipeConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000} }
