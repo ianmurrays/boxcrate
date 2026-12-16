@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
 
@@ -18,8 +17,12 @@ type vmView struct {
 }
 
 // viewVM reads a VM's current state from the backend.
-func (c *Call) viewVM(ctx context.Context, v store.VM) (vmView, error) {
-	st, err := c.VMs.State(ctx, v.Name)
+func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
+	v, err := c.Store.VM(ctx, name)
+	if err != nil {
+		return vmView{}, err
+	}
+	st, err := c.VMs.State(ctx, name)
 	if errors.Is(err, vm.ErrNotFound) {
 		st = "missing" // in the store but gone from the backend
 	} else if err != nil {

@@ -18,7 +18,10 @@ type Backend struct {
 	specs map[string]vm.Spec
 
 	// Images are the images Create accepts besides "" (the default image).
-	Images []string
+	Images   []string
+	creates  int
+	restarts map[string]int
+
 	// FailCreate, when set, makes Create return it without creating the VM.
 	FailCreate error
 	// FailAfterCreate, when set, makes Create create the VM and then return it, like a failed start.
@@ -73,6 +76,7 @@ func (b *Backend) Create(_ context.Context, s vm.Spec) error {
 	}
 	b.vms[s.Name] = vm.Running
 	b.specs[s.Name] = s
+	b.creates++
 	return b.FailAfterCreate
 }
 

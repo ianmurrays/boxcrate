@@ -67,7 +67,7 @@ func runNew(c *Call) error {
 		err = errors.Join(err, c.VMs.Delete(ctx, name), c.Store.DeleteVM(ctx, name))
 		return fmt.Errorf("create %s: %w", name, err)
 	}
-	v, err := c.viewVM(ctx, sv)
+	v, err := c.viewVM(ctx, name)
 	if err != nil {
 		return err
 	}

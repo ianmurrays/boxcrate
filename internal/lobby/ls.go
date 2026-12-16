@@ -17,7 +17,7 @@ func runLs(c *Call) error {
 	}
 	views := []vmView{} // [] and not null in JSON when there are no VMs
 	for _, v := range vms {
-		view, err := c.viewVM(c.Ctx, v)
+		view, err := c.viewVM(c.Ctx, v.Name)
 		if err != nil {
 			return err
 		}

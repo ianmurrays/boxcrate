@@ -3,9 +3,6 @@ package lobby
 import (
 	"fmt"
 	"io"
-	"strings"
-
-	gossh "golang.org/x/crypto/ssh"
 
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -26,9 +23,13 @@ func (c *Call) userData(script string) (string, error) {
 	if len(script) > maxSetupScript {
 		return "", fmt.Errorf("setup script is over %d KiB", maxSetupScript>>10)
 	}
-	var keys []string
-	for _, k := range c.OwnerKeys() {
-		keys = append(keys, strings.TrimSpace(string(gossh.MarshalAuthorizedKey(k))))
+	keys, err := c.Store.Keys(c.Ctx)
+	if err != nil {
+		return "", err
 	}
-	return vm.UserData(keys, script), nil
+	var lines []string
+	for _, k := range keys {
+		lines = append(lines, k.Key)
+	}
+	return vm.UserData(lines, script), nil
 }
