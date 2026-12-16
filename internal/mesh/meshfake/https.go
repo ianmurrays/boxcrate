@@ -75,7 +75,7 @@ func (d *Device) ListenHTTPS() (net.Listener, error) {
 // DialContext connects to "<fqdn>:<port>" on the Mesh, as an Owner's device would. Only a
 // device's HTTPS ports answer, or port 80 on a plain Mesh.
 func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error) {
-	return m.dial(addr, func(d *Device, port uint16) *mesh.ConnListener {
+	return m.dial(addr, ownerAddr, func(d *Device, port uint16) *mesh.ConnListener {
 		if m.plain && port != 80 || !m.plain && !mesh.HTTPSPort(port) {
 			return nil
 		}
@@ -85,7 +85,7 @@ func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error
 
 // dial connects to the listener that pick returns for the device at addr, or is refused.
 // m.mu is held while pick runs.
-func (m *Mesh) dial(addr string, pick func(d *Device, port uint16) *mesh.ConnListener) (net.Conn, error) {
+func (m *Mesh) dial(addr string, from *net.TCPAddr, pick func(d *Device, port uint16) *mesh.ConnListener) (net.Conn, error) {
 	host, p, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func (m *Mesh) dial(addr string, pick func(d *Device, port uint16) *mesh.ConnLis
 	if err != nil {
 		return nil, err
 	}
-	var srv net.Conn = pipeConn{server, int(port)}
+	var srv net.Conn = pipeConn{server, int(port), from}
 	if !m.plain {
 		srv = tls.Server(srv, &tls.Config{Certificates: []tls.Certificate{m.certificate().cert}})
 	}
@@ -125,14 +125,18 @@ func (m *Mesh) dial(addr string, pick func(d *Device, port uint16) *mesh.ConnLis
 	return client, nil
 }
 
-// pipeConn is the device's side of a connection from the Owner's device at 127.0.0.1.
+// ownerAddr is the address of the Owner's device on the Mesh.
+var ownerAddr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000}
+
+// pipeConn is the device's side of a connection from the address from.
 type pipeConn struct {
 	net.Conn
 	port int
+	from *net.TCPAddr
 }
 
 func (c pipeConn) LocalAddr() net.Addr  { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: c.port} }
-func (c pipeConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000} }
+func (c pipeConn) RemoteAddr() net.Addr { return c.from }
 
 // tcpPair returns both ends of a loopback TCP connection. Unlike net.Pipe it buffers writes, as a
 // Mesh connection does, so a TLS close_notify to a client that isn't reading doesn't block for

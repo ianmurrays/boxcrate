@@ -134,7 +134,8 @@ func TestPublicURLDropsForgedForwardedFor(t *testing.T) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 
-	if want := "proto=https host=vm1.tailscale.test for=127.0.0.1"; string(b) != want {
+	// The client's internet address, not the Funnel relay's.
+	if want := "proto=https host=vm1.tailscale.test for=203.0.113.9"; string(b) != want {
 		t.Errorf("got  %q\nwant %q", b, want)
 	}
 }

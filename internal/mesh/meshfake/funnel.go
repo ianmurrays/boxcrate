@@ -24,10 +24,13 @@ func (d *Device) ListenFunnel() (net.Listener, error) {
 	return d.funnel, nil
 }
 
+// InternetClient is the address of every client on the internet, as Funnel reports it.
+var InternetClient = &net.TCPAddr{IP: net.IPv4(203, 0, 113, 9), Port: 40000}
+
 // FunnelDialContext connects to "<fqdn>:<port>" from the internet, off the Mesh: only a device's
 // open funnel listener on port 443 answers.
 func (m *Mesh) FunnelDialContext(_ context.Context, _, addr string) (net.Conn, error) {
-	return m.dial(addr, func(d *Device, port uint16) *mesh.ConnListener {
+	return m.dial(addr, InternetClient, func(d *Device, port uint16) *mesh.ConnListener {
 		if port != 443 {
 			return nil
 		}

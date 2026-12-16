@@ -13,7 +13,8 @@ import (
 // Funneler is a Mesh Device that can listen on the internet through Tailscale Funnel.
 type Funneler interface {
 	// ListenFunnel returns a listener of TLS connections from the internet only, on port 443
-	// of the device's FQDN. Closing it takes the device off the internet.
+	// of the device's FQDN, each with the internet client's address as its RemoteAddr. Closing it
+	// takes the device off the internet.
 	ListenFunnel() (net.Listener, error)
 }
 
