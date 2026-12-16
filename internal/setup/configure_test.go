@@ -183,3 +183,49 @@ func TestConfigureRefusesAPublisherWithoutItsMesh(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestConfigureSkipsKeysWithOptions(t *testing.T) {
+	var out bytes.Buffer
+	p := &Prompt{In: bufio.NewReader(strings.NewReader("y\ntskey-client-x\nn\n\n")), Out: &out}
+	keys := `from="10.0.0.1" ` + ownerKey + "\nrestrict,command=\"/bin/true\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJm ci\n" + ownerKey + "\n"
+
+	cfg, _, err := Configure(context.Background(), p, MeshDeps{}, keys, config.Config{}, config.Secrets{})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg.OwnerKeys, []string{ownerKey}) {
+		t.Errorf("owner keys %q", cfg.OwnerKeys)
+	}
+	if !strings.Contains(out.String(), "Warning: skipped 2 key(s) with options") {
+		t.Errorf("no warning:\n%s", out.String())
+	}
+}
+
+func TestConfigureCreatesASetupKeyForANewAdminToken(t *testing.T) {
+	cfg := config.Config{OwnerKeys: []string{ownerKey}, NetBird: config.NetBird{Enabled: true, ManagementURL: "https://api.netbird.io"}}
+	sec := config.Secrets{NetBirdAdminToken: "nbp_old", NetBirdSetupKey: "old-key"}
+	nb := &fakeNetBird{group: "g1", rejects: true, policy: "p"}
+
+	_, got, _, err := configure(t, nb, cfg, sec, "n", "", "", "nbp_admin", "y", "", "", "")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NetBirdSetupKey != "nb-setup-key" {
+		t.Errorf("kept the old account's setup key: %+v", got)
+	}
+}
+
+func TestConfigureStopsWhenTheAnswersRunOut(t *testing.T) {
+	nb := &fakeNetBird{}
+	var out bytes.Buffer
+	p := &Prompt{In: bufio.NewReader(strings.NewReader("n\ny\n")), Out: &out} // then EOF
+	d := MeshDeps{NetBird: func(string, string) NetBirdAPI { return nb }}
+
+	_, _, err := Configure(context.Background(), p, d, ownerKey, config.Config{}, config.Secrets{})
+
+	if err == nil || !strings.Contains(err.Error(), "no answer") || nb.calls != nil {
+		t.Errorf("err %v, NetBird calls %q", err, nb.calls)
+	}
+}

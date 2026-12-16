@@ -43,36 +43,49 @@ type Prompt struct {
 	ReadSecret func() (string, error)
 }
 
-func (p *Prompt) line() string {
-	s, _ := p.In.ReadString('\n')
-	return strings.TrimSpace(s)
+// line reads one answer. A read error or the end of the input is an error, never an empty
+// answer: taking the defaults could change NetBird or the Host unasked.
+func (p *Prompt) line() (string, error) {
+	s, err := p.In.ReadString('\n')
+	if err != nil && (s == "" || !errors.Is(err, io.EOF)) {
+		if errors.Is(err, io.EOF) {
+			err = errors.New("the input ended")
+		}
+		return "", fmt.Errorf("no answer: %w", err)
+	}
+	return strings.TrimSpace(s), nil
 }
 
 // Ask returns the answer, or def for an empty one.
-func (p *Prompt) Ask(q, def string) string {
+func (p *Prompt) Ask(q, def string) (string, error) {
 	if def != "" {
 		q += " [" + def + "]"
 	}
 	fmt.Fprint(p.Out, q+": ")
-	if a := p.line(); a != "" {
-		return a
+	a, err := p.line()
+	if a == "" {
+		a = def
 	}
-	return def
+	return a, err
 }
 
-func (p *Prompt) Yes(q string, def bool) bool {
+func (p *Prompt) Yes(q string, def bool) (bool, error) {
 	hint := " [y/N] "
 	if def {
 		hint = " [Y/n] "
 	}
 	fmt.Fprint(p.Out, q+hint)
-	switch strings.ToLower(p.line()) {
-	case "":
-		return def
-	case "y", "yes":
-		return true
+	a, err := p.line()
+	if err != nil {
+		return false, err
 	}
-	return false
+	switch strings.ToLower(a) {
+	case "":
+		return def, nil
+	case "y", "yes":
+		return true, nil
+	}
+	return false, nil
 }
 
 // Secret returns the answer, or old for an empty one.
@@ -90,7 +103,10 @@ func (p *Prompt) Secret(q, old string) (string, error) {
 		fmt.Fprintln(p.Out)
 		a = strings.TrimSpace(s)
 	} else {
-		a = p.line()
+		var err error
+		if a, err = p.line(); err != nil {
+			return "", err
+		}
 	}
 	if a == "" {
 		return old, nil
@@ -114,7 +130,11 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile st
 		cfg.SecretsFile = config.DefaultSecretsFile
 	}
 	if len(cfg.OwnerKeys) == 0 {
-		cfg.OwnerKeys = authorizedKeys(authorizedKeysFile)
+		var skipped int
+		cfg.OwnerKeys, skipped = authorizedKeys(authorizedKeysFile)
+		if skipped > 0 {
+			p.warn("skipped %d key(s) with options (from=, command=, restrict, ...) in your ~/.ssh/authorized_keys: the Lobby can't honour the options, so it doesn't import those keys. To let one in without its options, run ssh boxcrate key add.", skipped)
+		}
 		if len(cfg.OwnerKeys) == 0 {
 			return cfg, sec, errors.New("no SSH keys in your ~/.ssh/authorized_keys: add the key you will use for the Lobby and run setup again")
 		}
@@ -122,7 +142,9 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile st
 	}
 	var err error
 
-	cfg.Tailscale.Enabled = p.Yes("Use Tailscale?", cfg.Tailscale.Enabled)
+	if cfg.Tailscale.Enabled, err = p.Yes("Use Tailscale?", cfg.Tailscale.Enabled); err != nil {
+		return cfg, sec, err
+	}
 	if cfg.Tailscale.Enabled {
 		if cfg.Tailscale.Tag == "" {
 			cfg.Tailscale.Tag = config.DefaultTailscaleTag
@@ -136,7 +158,9 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile st
 		}
 	}
 
-	cfg.NetBird.Enabled = p.Yes("Use NetBird?", cfg.NetBird.Enabled)
+	if cfg.NetBird.Enabled, err = p.Yes("Use NetBird?", cfg.NetBird.Enabled); err != nil {
+		return cfg, sec, err
+	}
 	if cfg.NetBird.Enabled {
 		if err := netbird(ctx, p, d, &cfg, &sec); err != nil {
 			return cfg, sec, err
@@ -159,7 +183,10 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile st
 	if def == config.PublisherNone {
 		def = none
 	}
-	pub := p.Ask("Publisher, which gives VMs their Public URLs ("+strings.Join(choices, ", ")+")", def)
+	pub, err := p.Ask("Publisher, which gives VMs their Public URLs ("+strings.Join(choices, ", ")+")", def)
+	if err != nil {
+		return cfg, sec, err
+	}
 	if !contains(choices, pub) {
 		return cfg, sec, fmt.Errorf("publisher %q: choose one of %s", pub, strings.Join(choices, ", "))
 	}
@@ -178,10 +205,17 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 	if cfg.NetBird.ManagementURL == "" {
 		cfg.NetBird.ManagementURL = config.DefaultNetBirdManagementURL
 	}
-	cfg.NetBird.ManagementURL = p.Ask("NetBird management URL", cfg.NetBird.ManagementURL)
+	oldURL, oldToken := cfg.NetBird.ManagementURL, sec.NetBirdAdminToken
 	var err error
+	if cfg.NetBird.ManagementURL, err = p.Ask("NetBird management URL", cfg.NetBird.ManagementURL); err != nil {
+		return err
+	}
 	if sec.NetBirdAdminToken, err = p.Secret("NetBird Admin token (a service user's access token, role Admin)", sec.NetBirdAdminToken); err != nil {
 		return err
+	}
+	// Another token or server may be another account, where the old setup key doesn't work.
+	if cfg.NetBird.ManagementURL != oldURL || sec.NetBirdAdminToken != oldToken {
+		sec.NetBirdSetupKey = ""
 	}
 	if sec.NetBirdAdminToken == "" {
 		return errors.New("NetBird needs an Admin token")
@@ -194,7 +228,9 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 	}
 	if group == "" {
 		fmt.Fprintf(p.Out, "\nNetBird has no group %s. Every Mesh Device of boxcrate joins it.\n  POST /api/groups {\"name\": %q}\n", NetBirdGroup, NetBirdGroup)
-		if !p.Yes("Create it?", false) {
+		if ok, err := p.Yes("Create it?", false); err != nil {
+			return err
+		} else if !ok {
 			return errors.New("stopped: NetBird needs the group " + NetBirdGroup)
 		}
 		if group, err = nb.CreateGroup(ctx, NetBirdGroup); err != nil {
@@ -204,7 +240,9 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 
 	if sec.NetBirdSetupKey == "" {
 		fmt.Fprintf(p.Out, "\nboxcrate needs its own setup key: reusable, ephemeral (devices of removed VMs disappear), never expiring, with auto-group %s.\n  POST /api/setup-keys {\"name\": \"boxcrate\", \"type\": \"reusable\", \"ephemeral\": true, \"expires_in\": 0, \"usage_limit\": 0, \"auto_groups\": [%q]}\n", NetBirdGroup, group)
-		if !p.Yes("Create it?", false) {
+		if ok, err := p.Yes("Create it?", false); err != nil {
+			return err
+		} else if !ok {
 			return errors.New("stopped: NetBird needs a setup key")
 		}
 		if sec.NetBirdSetupKey, err = nb.CreateSetupKey(ctx, group); err != nil {
@@ -221,7 +259,9 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 			"peer_hostname_collision_rejected is on. With it on, a taken name fails instead.\n"+
 			"This is account-wide: it changes how every peer in your NetBird account registers, not only boxcrate's.\n"+
 			"  PUT /api/accounts/{id} with settings.peer_hostname_collision_rejected = true\n")
-		if p.Yes("Turn it on?", false) {
+		if ok, err := p.Yes("Turn it on?", false); err != nil {
+			return err
+		} else if ok {
 			if err := nb.RejectNameCollisions(ctx); err != nil {
 				return fmt.Errorf("NetBird account settings: %w", err)
 			}
@@ -251,8 +291,8 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 	if sec.NetBirdPreSharedKey != "" {
 		p.warn("setup can't check the pre-shared key. If it is wrong, your devices can't complete a WireGuard handshake with VM devices.")
 	}
-	cfg.NetBird.ProxyDomain = p.Ask("NetBird proxy domain for VMs' HTTPS URLs (Enter for none)", cfg.NetBird.ProxyDomain)
-	return nil
+	cfg.NetBird.ProxyDomain, err = p.Ask("NetBird proxy domain for VMs' HTTPS URLs (Enter for none)", cfg.NetBird.ProxyDomain)
+	return err
 }
 
 func printTailscalePolicy(out io.Writer, tag string, funnel bool) {
@@ -268,14 +308,18 @@ and lets boxcrate's OAuth client tag devices %s:
 	fmt.Fprintln(out, "MagicDNS and HTTPS certificates must be on in the tailnet.")
 }
 
-// authorizedKeys returns the lines of an authorized_keys file that hold a key.
-func authorizedKeys(file string) []string {
-	var keys []string
+// authorizedKeys returns the lines of an authorized_keys file that hold a key without options,
+// and how many keys it skipped for having options.
+func authorizedKeys(file string) (keys []string, skipped int) {
 	for _, l := range strings.Split(file, "\n") {
 		l = strings.TrimSpace(l)
-		if _, _, _, _, err := gossh.ParseAuthorizedKey([]byte(l)); err == nil {
-			keys = append(keys, l)
+		if _, _, opts, _, err := gossh.ParseAuthorizedKey([]byte(l)); err != nil {
+			continue
+		} else if len(opts) > 0 {
+			skipped++
+			continue
 		}
+		keys = append(keys, l)
 	}
-	return keys
+	return keys, skipped
 }

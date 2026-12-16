@@ -35,3 +35,19 @@ func TestApplyMakesASecretFileRootOnlyEvenIfItWasReadable(t *testing.T) {
 		t.Fatalf("content %q", b)
 	}
 }
+
+func TestApplyLeavesNoTempFileWhenTheRenameFails(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	if err := os.Mkdir(p, 0o755); err != nil { // a directory can't be replaced by a file
+		t.Fatal(err)
+	}
+
+	if err := Apply(Step{Files: []File{{Path: p, Content: "x"}}}); err == nil {
+		t.Fatal("want an error")
+	}
+
+	if _, err := os.Stat(p + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("temp file left: %v", err)
+	}
+}

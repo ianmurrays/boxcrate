@@ -51,6 +51,8 @@ const wantDaemonUnit = `[Unit]
 Description=boxcrate
 After=network-online.target incus.service
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 ExecStart=/usr/local/bin/boxcrate daemon -config /etc/boxcrate/config.json
@@ -86,7 +88,9 @@ func setUpHost() Facts {
 		"eth0": {"type": "nic", "name": "eth0", "network": "incusbr0", "security.port_isolation": "true"},
 		"root": {"type": "disk", "path": "/", "pool": "default"},
 	}
-	f.UFWAdded += "ufw allow in on incusbr0 to any port 67 proto udp\nufw allow in on incusbr0 to any port 53\nufw route allow in on incusbr0 out on enp41s0\n"
+	f.UFWAdded += "ufw allow in on incusbr0 to any port 67 proto udp\nufw allow in on incusbr0 to any port 53\nufw route allow in on incusbr0 out on enp41s0\n" +
+		"ufw route deny in on incusbr0 to 10.0.0.0/8\nufw route deny in on incusbr0 to 172.16.0.0/12\nufw route deny in on incusbr0 to 192.168.0.0/16\n" +
+		"ufw route deny in on incusbr0 to 100.64.0.0/10\nufw route deny in on incusbr0 to 169.254.0.0/16\n"
 	f.Files = map[string]string{DockerUserUnitPath: wantDockerUserUnit, DaemonUnitPath: wantDaemonUnit}
 	f.Enabled = map[string]bool{"boxcrate-docker-user.service": true, "boxcrate.service": true}
 	f.Active = map[string]bool{"boxcrate-docker-user.service": true, "boxcrate.service": true}
@@ -127,7 +131,7 @@ func TestPlanOnAFreshHost(t *testing.T) {
 	want := []string{
 		"Install Incus",
 		"Incus: create the storage pool default (100 GiB), create the bridge incusbr0 on 10.163.42.0/24, put eth0 and root in the default profile",
-		"Let VMs on incusbr0 use DHCP and DNS, and reach the internet through enp41s0",
+		"Let VMs on incusbr0 use DHCP and DNS, and reach the internet through enp41s0 but no private address",
 		"Keep VMs on incusbr0 away from Docker, also after a reboot",
 		"Install and start the boxcrate daemon",
 	}
@@ -148,6 +152,12 @@ func TestPlanOnAFreshHost(t *testing.T) {
 		"ufw allow in on incusbr0 to any port 67 proto udp",
 		"ufw allow in on incusbr0 to any port 53",
 		"ufw route allow in on incusbr0 out on enp41s0",
+		// Inserted ahead of the allow, after it so the rule list is never empty.
+		"ufw route insert 1 deny in on incusbr0 to 10.0.0.0/8",
+		"ufw route insert 1 deny in on incusbr0 to 172.16.0.0/12",
+		"ufw route insert 1 deny in on incusbr0 to 192.168.0.0/16",
+		"ufw route insert 1 deny in on incusbr0 to 100.64.0.0/10",
+		"ufw route insert 1 deny in on incusbr0 to 169.254.0.0/16",
 	}
 	if got := args(steps[2].Commands); !reflect.DeepEqual(got, wantUFW) {
 		t.Errorf("ufw:\n%q\nwant\n%q", got, wantUFW)
@@ -222,6 +232,14 @@ func TestPlanAddsOnlyMissingUFWRules(t *testing.T) {
 	}
 	if got := args(steps[0].Commands); !reflect.DeepEqual(got, []string{"ufw allow in on incusbr0 to any port 53"}) {
 		t.Fatalf("got %q", got)
+	}
+
+	// A Host set up before private ranges were blocked gets only the blocks.
+	f = setUpHost()
+	f.UFWAdded = strings.Replace(f.UFWAdded, "ufw route deny in on incusbr0 to 192.168.0.0/16\n", "", 1)
+	steps, _, _ = Plan(f, opts)
+	if len(steps) != 1 || !reflect.DeepEqual(args(steps[0].Commands), []string{"ufw route insert 1 deny in on incusbr0 to 192.168.0.0/16"}) {
+		t.Fatalf("got %+v", steps)
 	}
 }
 

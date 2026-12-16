@@ -107,8 +107,18 @@ func Plan(f Facts, o Options) (steps []Step, notes []string, err error) {
 				missing = append(missing, cmd(r...))
 			}
 		}
+		// Routed traffic to private ranges is denied ahead of the allow above, so a VM reaches only
+		// the internet: not the Host's LAN, Docker, the Meshes' CGNAT range or link-local services.
+		// DHCP and DNS to the bridge are input to the Host, which these rules don't cover. UFW keeps
+		// the rules across reboots. They are inserted after the allows, so the list is never empty,
+		// which `ufw insert 1` refuses. The bridge has no IPv6, so fc00::/7 needs no rule.
+		for _, n := range privateRanges {
+			if !contains(added, "ufw route deny in on "+Bridge+" to "+n) {
+				missing = append(missing, cmd("ufw", "route", "insert", "1", "deny", "in", "on", Bridge, "to", n))
+			}
+		}
 		if missing != nil {
-			steps = append(steps, Step{Title: fmt.Sprintf("Let VMs on %s use DHCP and DNS, and reach the internet through %s", Bridge, f.Uplink), Commands: missing})
+			steps = append(steps, Step{Title: fmt.Sprintf("Let VMs on %s use DHCP and DNS, and reach the internet through %s but no private address", Bridge, f.Uplink), Commands: missing})
 		}
 		if f.UFWInactive {
 			notes = append(notes, "UFW is inactive: the rules are added but do nothing until `ufw enable`. Until then VMs can reach the Host's own services.")
@@ -135,6 +145,10 @@ func Plan(f Facts, o Options) (steps []Step, notes []string, err error) {
 	}
 	return steps, notes, nil
 }
+
+// privateRanges are the IPv4 ranges VMs may not reach: RFC 1918, CGNAT (Tailscale and NetBird
+// use it) and link-local (cloud metadata).
+var privateRanges = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"}
 
 func contains(lines []string, s string) bool {
 	for _, l := range lines {
@@ -223,11 +237,15 @@ WantedBy=docker.service
 `, Bridge, rule, rule, rule)
 }
 
+// daemonUnit restarts the daemon on failure, but five failed starts in ten minutes, such as when no
+// Mesh works, leave the unit failed instead of restarting it forever.
 func daemonUnit(binary string) string {
 	return fmt.Sprintf(`[Unit]
 Description=boxcrate
 After=network-online.target incus.service
 Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 ExecStart=%s daemon -config %s

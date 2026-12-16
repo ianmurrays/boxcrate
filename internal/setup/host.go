@@ -176,7 +176,7 @@ func Apply(s Step) error {
 			return err
 		}
 		if err := os.Rename(tmp, file.Path); err != nil {
-			return err
+			return errors.Join(err, os.Remove(tmp))
 		}
 	}
 	for _, c := range s.Commands {
