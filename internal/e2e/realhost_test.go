@@ -413,7 +413,9 @@ func TestRealHost(t *testing.T) {
 		}
 		cp := name + "-cp"
 		t.Cleanup(func() { realSSH(t, nil, "rm", cp) })
-		bootID := func(vm string) string { return strings.TrimSpace(incusExec(t, vm, "cat", "/proc/sys/kernel/random/boot_id")) }
+		bootID := func(vm string) string {
+			return strings.TrimSpace(incusExec(t, vm, "cat", "/proc/sys/kernel/random/boot_id"))
+		}
 		before := bootID(name)
 		start := time.Now()
 		out, _, err := realSSH(t, nil, "cp", name, cp, "--json")
