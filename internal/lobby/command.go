@@ -48,8 +48,9 @@ type Deps struct {
 type Call struct {
 	Deps
 	Ctx  context.Context
-	Args []string // positional arguments; --json is already removed
-	JSON bool     // --json was given
+	Args []string  // positional arguments; --json is already removed
+	JSON bool      // --json was given
+	In   io.Reader // the session's stdin
 	Out  io.Writer
 	Err  io.Writer
 }

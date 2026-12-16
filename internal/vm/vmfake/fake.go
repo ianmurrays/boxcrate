@@ -16,6 +16,9 @@ type Backend struct {
 	vms     map[string]string // name -> state
 	servers map[string]string // "<vm>:<port>" -> address of a dev server, from Serve
 
+	creates  int
+	restarts map[string]int
+
 	// FailCreate, when set, makes Create return it without creating the VM.
 	FailCreate error
 	// FailAfterCreate, when set, makes Create create the VM and then return it, like a failed start.
@@ -53,6 +56,7 @@ func (b *Backend) Create(_ context.Context, s vm.Spec) error {
 		return fmt.Errorf("instance %q already exists", s.Name) // as Incus does
 	}
 	b.vms[s.Name] = vm.Running
+	b.creates++
 	return b.FailAfterCreate
 }
 
