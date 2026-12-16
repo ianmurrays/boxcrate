@@ -30,6 +30,24 @@ type vmDevices struct {
 	mu          sync.Mutex
 	running     map[string][]vmDevice // by VM name
 	withService map[string]bool       // VMs whose NetBird proxy service targets their device
+	locks       map[string]*sync.Mutex // by VM name; see Lock
+}
+
+// Lock holds the VM against every other change to it until unlock is called.
+// shortcut: a lock stays in the map after its VM is removed; a few bytes per name ever used.
+func (d *vmDevices) Lock(name string) (unlock func()) {
+	d.mu.Lock()
+	if d.locks == nil {
+		d.locks = map[string]*sync.Mutex{}
+	}
+	l := d.locks[name]
+	if l == nil {
+		l = &sync.Mutex{}
+		d.locks[name] = l
+	}
+	d.mu.Unlock()
+	l.Lock()
+	return l.Unlock
 }
 
 type vmDevice struct {

@@ -52,6 +52,7 @@ func runNew(c *Call) error {
 		return err
 	}
 	name := sv.Name
+	defer c.Devices.Lock(name)()
 	// Finish even if the Owner disconnects: Incus keeps creating, and the store must match it.
 	ctx := context.WithoutCancel(c.Ctx)
 	// Never touch an instance that something other than boxcrate made.

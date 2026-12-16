@@ -21,6 +21,22 @@ type Mesh struct {
 	plain   bool
 	// Fail, when set, makes AddDevice fail with it, as a Mesh that is down does.
 	Fail error
+	held map[string]hold
+}
+
+type hold struct{ reached, release chan struct{} }
+
+// Hold makes the next AddDevice for name wait until release is called, as a slow join does.
+// reached is closed when that AddDevice starts waiting.
+func (m *Mesh) Hold(name string) (reached <-chan struct{}, release func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h := hold{make(chan struct{}), make(chan struct{})}
+	if m.held == nil {
+		m.held = map[string]hold{}
+	}
+	m.held[name] = h
+	return h.reached, func() { close(h.release) }
 }
 
 func New(name string) *Mesh {
@@ -47,6 +63,13 @@ func (m *Mesh) Name() string { return m.name }
 
 func (m *Mesh) AddDevice(_ context.Context, name string) (mesh.Device, error) {
 	m.mu.Lock()
+	if h, ok := m.held[name]; ok {
+		delete(m.held, name)
+		m.mu.Unlock()
+		close(h.reached)
+		<-h.release
+		m.mu.Lock()
+	}
 	defer m.mu.Unlock()
 	if m.Fail != nil {
 		return nil, m.Fail

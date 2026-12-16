@@ -22,25 +22,7 @@ func runRm(c *Call) error {
 	removed := []string{}
 	var errs []error
 	for _, name := range c.Args {
-		// Only VMs in the store are boxcrate's; never delete another Incus instance.
-		if _, err := c.Store.VM(c.Ctx, name); errors.Is(err, store.ErrNotFound) {
-			errs = append(errs, fmt.Errorf("no vm %q", name))
-			continue
-		} else if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if err := c.VMs.Delete(c.Ctx, name); err != nil {
-			errs = append(errs, fmt.Errorf("delete %s: %w", name, err))
-			continue
-		}
-		// Keep the VM in the store until its Mesh Devices and NetBird proxy service are gone, so
-		// running rm again retries what failed.
-		if err := c.Devices.Remove(c.Ctx, name); err != nil {
-			errs = append(errs, fmt.Errorf("remove the Mesh Devices of %s: %w; run rm %s again", name, err, name))
-			continue
-		}
-		if err := c.Store.DeleteVM(c.Ctx, name); err != nil {
+		if err := c.rm(name); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -54,4 +36,24 @@ func runRm(c *Call) error {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// rm deletes one VM, holding it against other changes.
+func (c *Call) rm(name string) error {
+	defer c.Devices.Lock(name)()
+	// Only VMs in the store are boxcrate's; never delete another Incus instance.
+	if _, err := c.Store.VM(c.Ctx, name); errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("no vm %q", name)
+	} else if err != nil {
+		return err
+	}
+	if err := c.VMs.Delete(c.Ctx, name); err != nil {
+		return fmt.Errorf("delete %s: %w", name, err)
+	}
+	// Keep the VM in the store until its Mesh Devices and NetBird proxy service are gone, so
+	// running rm again retries what failed.
+	if err := c.Devices.Remove(c.Ctx, name); err != nil {
+		return fmt.Errorf("remove the Mesh Devices of %s: %w; run rm %s again", name, err, name)
+	}
+	return c.Store.DeleteVM(c.Ctx, name)
 }

@@ -9,6 +9,9 @@ type Devices interface {
 	Add(ctx context.Context, vm string) error
 	// Remove deletes the VM's Mesh Devices from every Mesh.
 	Remove(ctx context.Context, vm string) error
+	// Lock holds the VM against every other change to it, including the daemon rejoining its
+	// devices at start, until the returned func is called.
+	Lock(vm string) (unlock func())
 	// URLs returns the VM's Private URLs, one per enabled Mesh. A Mesh on which the VM has no
 	// running device is marked down.
 	URLs(vm string) []PrivateURL

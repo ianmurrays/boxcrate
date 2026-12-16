@@ -38,6 +38,7 @@ func runCp(c *Call) error {
 	if err != nil {
 		return err
 	}
+	defer c.Devices.Lock(name)()
 	// Finish even if the Owner disconnects: Incus keeps copying, and the store must match it.
 	ctx := context.WithoutCancel(c.Ctx)
 	undo := func(err error, more ...error) error {

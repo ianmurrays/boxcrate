@@ -68,20 +68,18 @@ func (p *publication) close() error {
 	return err
 }
 
-// republish publishes again every VM the store says is public. A failure is logged and leaves
-// the VM's Private URLs up.
-func republish(ctx context.Context, st *store.Store, pub *publication, vms []store.VM) {
-	for _, v := range vms {
-		public, err := st.Public(ctx, v.Name)
-		if err != nil || !public {
-			continue
-		}
-		if pub == nil {
-			log.Printf("boxcrate: %s is public but the install has no Publisher; its Public URL is down", v.Name)
-			continue
-		}
-		if _, err := pub.Publish(ctx, v.Name); err != nil {
-			log.Printf("boxcrate: %s: Public URL is down: %v", v.Name, err)
-		}
+// republish publishes the VM again if the store says it is public. A failure is logged and
+// leaves the VM's Private URLs up.
+func republish(ctx context.Context, st *store.Store, pub *publication, vm string) {
+	public, err := st.Public(ctx, vm)
+	if err != nil || !public {
+		return
+	}
+	if pub == nil {
+		log.Printf("boxcrate: %s is public but the install has no Publisher; its Public URL is down", vm)
+		return
+	}
+	if _, err := pub.Publish(ctx, vm); err != nil {
+		log.Printf("boxcrate: %s: Public URL is down: %v", vm, err)
 	}
 }

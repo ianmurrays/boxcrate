@@ -87,11 +87,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		d.Close()
 		return nil, fmt.Errorf("no Mesh works: %w", failed)
 	}
-	// Serve only now: vms.up is fixed from here on.
-	for _, ln := range lns {
-		go d.lobby.Serve(ln)
-	}
-	// Rejoin every VM's Mesh Devices. A VM that fails keeps running without its Private URLs.
+	// Read the VMs before the Lobby serves, so a VM made from then on is new's alone to join.
 	stored, err := o.Store.VMs(ctx)
 	if err != nil {
 		d.Close()
@@ -100,10 +96,20 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if vms.services == nil {
 		dropServices(ctx, o.Store, o.NetBirdProxy, stored)
 	}
-	for _, v := range stored {
-		vms.rejoin(ctx, v.Name)
+	// Serve only now: vms.up is fixed from here on.
+	for _, ln := range lns {
+		go d.lobby.Serve(ln)
 	}
-	republish(ctx, o.Store, vms.pub, stored)
+	// Rejoin every VM's Mesh Devices, each under its lock, so a command on the VM waits for it.
+	// A VM that fails keeps running without its Private URLs.
+	for _, v := range stored {
+		unlock := vms.Lock(v.Name)
+		if _, err := o.Store.VM(ctx, v.Name); err == nil { // not removed since the list was read
+			vms.rejoin(ctx, v.Name)
+			republish(ctx, o.Store, vms.pub, v.Name)
+		}
+		unlock()
+	}
 	return d, nil
 }
 

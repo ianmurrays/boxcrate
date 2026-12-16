@@ -34,6 +34,8 @@ func runSetPublic(c *Call) error {
 	if c.Publisher == nil {
 		return errors.New("this install has no Publisher, so no VM can be public; choose one in boxcrate setup")
 	}
+	// One change of visibility at a time, so the store and what is published can't diverge.
+	defer c.Devices.Lock(name)()
 	if _, err := c.Store.VM(c.Ctx, name); errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("no vm %q", name)
 	} else if err != nil {
@@ -52,6 +54,7 @@ func runSetPublic(c *Call) error {
 
 func runSetPrivate(c *Call) error {
 	name := c.Args[0]
+	defer c.Devices.Lock(name)()
 	if _, err := c.Store.VM(c.Ctx, name); errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("no vm %q", name)
 	} else if err != nil {

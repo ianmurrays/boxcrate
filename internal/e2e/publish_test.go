@@ -268,3 +268,23 @@ func TestCopyOfAPublicVMStartsPrivate(t *testing.T) {
 		t.Error("copy reachable from outside")
 	}
 }
+
+func TestConcurrentSetPublicAndSetPrivateAgreeWithWhatIsPublished(t *testing.T) {
+	h := Start(t, WithFunnel())
+	h.SSH("new", "vm1")
+	serve(h, "vm1", 8000)
+
+	for i := range 30 {
+		done := make(chan struct{})
+		go func() { h.SSH("share", "set-public", "vm1"); close(done) }()
+		h.SSH("share", "set-private", "vm1")
+		<-done
+
+		var got shown
+		h.SSH("share", "show", "vm1", "--json").JSON(t, &got)
+		_, err := h.Outside().Get("https://vm1.tailscale.test/")
+		if published := err == nil; published != (got.Visibility == "public") {
+			t.Fatalf("round %d: visibility %q but published %v", i, got.Visibility, published)
+		}
+	}
+}
