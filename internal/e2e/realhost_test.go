@@ -67,6 +67,8 @@
 //     The power steps write a file in the VM with the incus CLI, so they also need the Incus socket.
 //     The Host-reboot step restarts incus-startup.service with sudo -n, which stops and restarts
 //     every instance on the Host, like a reboot: it runs only with BOXCRATE_RESTART_INCUS=1.
+//     The loopback step starts python3 http.server in the VM on 127.0.0.1:8000, 127.0.0.1:3000 and
+//     0.0.0.0:9999 and fetches each through the Private URL.
 //
 //  3. Check by eye: `ssh <host>` still reaches the Host's own sshd, and `tailscale status` shows
 //     the device boxcrate. Stop the daemon with Ctrl-C; the Lobby device is ephemeral.
@@ -235,11 +237,12 @@ func TestRealHost(t *testing.T) {
 				b, _ := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				status, body = resp.StatusCode, string(b)
-				if strings.Contains(body, "connection refused") {
+				// Lower case from the bridge dial before the VM's sshd is up, capitalised from sshd.
+				if strings.Contains(strings.ToLower(body), "connection refused") {
 					break
 				}
 			}
-			if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+			if status != http.StatusBadGateway || !strings.Contains(strings.ToLower(body), "connection refused") {
 				t.Fatalf("%s: %d %q", u, status, body)
 			}
 		}
@@ -274,11 +277,11 @@ func TestRealHost(t *testing.T) {
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			status, body = resp.StatusCode, string(b)
-			if strings.Contains(body, "connection refused") {
+			if strings.Contains(strings.ToLower(body), "connection refused") {
 				break
 			}
 		}
-		if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+		if status != http.StatusBadGateway || !strings.Contains(strings.ToLower(body), "connection refused") {
 			t.Fatalf("%s: %d %q", netbirdURL, status, body)
 		}
 	})
@@ -399,6 +402,39 @@ func TestRealHost(t *testing.T) {
 		if b, _ := os.ReadFile(back); string(b) != "boxcrate scp\n" {
 			t.Errorf("scp round trip: %q", b)
 		}
+	})
+
+	t.Run("loopback-only dev servers", func(t *testing.T) {
+		if privateURL == "" {
+			t.Skip("needs the Private URL from new")
+		}
+		// Runs after "ssh into the vm", so the VM's sshd is up and the In-VM dialer goes through it.
+		start := `mkdir -p /tmp/bc && cd /tmp/bc && echo boxcrate-dialer > marker && ` +
+			`for a in 127.0.0.1:8000 127.0.0.1:3000 0.0.0.0:9999; do ` +
+			`setsid nohup python3 -m http.server ${a##*:} --bind ${a%:*} </dev/null >/dev/null 2>&1 & done`
+		cmd := exec.Command("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", name+"@"+lobby(), start)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("start servers: %v\n%s", err, out)
+		}
+		c := &http.Client{Timeout: 30 * time.Second}
+		for _, u := range []string{privateURL, privateURL + ":3000", privateURL + ":9999"} {
+			var body string
+			for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				resp, err := c.Get(u + "/marker")
+				if err != nil {
+					t.Fatalf("%s: %v", u, err)
+				}
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if body = string(b); resp.StatusCode == http.StatusOK {
+					break
+				}
+			}
+			if body != "boxcrate-dialer\n" {
+				t.Errorf("%s/marker: %q", u, body)
+			}
+		}
+		// Check by hand once: a server on ::1 only (python3 -m http.server 4000 --bind ::1) answers too.
 	})
 
 	t.Run("power", func(t *testing.T) {

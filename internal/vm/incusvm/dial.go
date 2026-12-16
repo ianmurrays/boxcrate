@@ -2,17 +2,33 @@ package incusvm
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"strconv"
+
+	gossh "golang.org/x/crypto/ssh"
 )
 
-// Dial connects to port on the VM's bridge address. It reaches only servers that listen on the
-// VM's network; #10 replaces it with a dialer that also reaches 127.0.0.1 inside the VM.
+// Dial connects to port inside the VM through its sshd (see sshDialer), which also reaches
+// servers bound to 127.0.0.1. When sshd can't be reached, such as while cloud-init is still
+// installing it on first boot, or refuses to forward, it dials the VM's bridge address, which
+// reaches servers on 0.0.0.0.
 func (b *Backend) Dial(ctx context.Context, name string, port int) (net.Conn, error) {
-	ip, err := b.ip(name)
-	if err != nil {
-		return nil, err
+	b.tunnelOnce.Do(func() { b.tunnel = &sshDialer{key: b.SSHKey, sshd: b.SSH} })
+	conn, err := b.tunnel.dial(ctx, name, port)
+	var oce *gossh.OpenChannelError
+	if err == nil || errors.As(err, &oce) && oce.Reason == gossh.ConnectionFailed || ctx.Err() != nil {
+		return conn, err // sshd dialed and nothing listens there
+	}
+	ip, ipErr := b.ip(name)
+	if ipErr != nil {
+		return nil, ipErr
 	}
 	var d net.Dialer
-	return d.DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
+	conn, bridgeErr := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
+	if bridgeErr != nil {
+		return nil, fmt.Errorf("%w (and the VM's sshd: %v)", bridgeErr, err)
+	}
+	return conn, nil
 }
