@@ -543,8 +543,8 @@ func TestRealHost(t *testing.T) {
 	t.Run("public URL", func(t *testing.T) {
 		// Needs "publisher": "tailscale-funnel" in the config and the "funnel" node attribute for
 		// tag:boxcrate in the tailnet policy. Skipped with BOXCRATE_NO_PUBLISHER=1.
-		if os.Getenv("BOXCRATE_NO_PUBLISHER") != "" {
-			t.Skip("BOXCRATE_NO_PUBLISHER is set")
+		if os.Getenv("BOXCRATE_NO_PUBLISHER") != "" || os.Getenv("BOXCRATE_NETBIRD_PUBLISHER") != "" {
+			t.Skip("BOXCRATE_NO_PUBLISHER or BOXCRATE_NETBIRD_PUBLISHER is set")
 		}
 		if privateURL == "" {
 			t.Skip("new did not give a Private URL")
@@ -582,6 +582,59 @@ func TestRealHost(t *testing.T) {
 			t.Fatalf("outside after set-private still reaches the proxy: %q", body)
 		}
 		// Check by hand once: set-public, restart the daemon, and the Public URL answers again.
+	})
+
+	t.Run("netbird public URL", func(t *testing.T) {
+		// Needs "publisher": "netbird" and netbird.proxy_domain in the config, and
+		// BOXCRATE_NETBIRD_PUBLISHER=1. Runs from anywhere: the proxy domain is on the internet.
+		if os.Getenv("BOXCRATE_NETBIRD_PUBLISHER") == "" || netbirdHTTPS == "" {
+			t.Skip("set BOXCRATE_NETBIRD_PUBLISHER=1 with publisher netbird and netbird.proxy_domain")
+		}
+		out, stderr, err := realSSH(t, nil, "share", "set-public", name, "--json")
+		if err != nil {
+			t.Fatalf("set-public: %v: %s", err, stderr)
+		}
+		var got struct {
+			Visibility string `json:"visibility"`
+			PublicURL  string `json:"public_url"`
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Visibility != "public" || got.PublicURL != netbirdHTTPS {
+			t.Fatalf("set-public --json: %+v, %v; want public_url %s", got, err, netbirdHTTPS)
+		}
+		c := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		fetch := func() (int, string) {
+			resp, err := c.Get(got.PublicURL + "/")
+			if err != nil {
+				return 0, err.Error()
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		// Without a login, the proxy's own 502 shows the request reached the VM's proxy. NetBird
+		// may take a while to apply the change, so retry.
+		var status int
+		var body string
+		for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			if status, body = fetch(); strings.Contains(body, "boxcrate: nothing answered") {
+				break
+			}
+			t.Logf("after set-public: %d %q", status, body)
+		}
+		if status != http.StatusBadGateway || !strings.Contains(body, "boxcrate: nothing answered") {
+			t.Fatalf("after set-public without login: %d %q", status, body)
+		}
+
+		if _, stderr, err := realSSH(t, nil, "share", "set-private", name); err != nil {
+			t.Fatalf("set-private: %v: %s", err, stderr)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			if status, body = fetch(); status >= 300 && status < 400 {
+				return
+			}
+			t.Logf("after set-private: %d %q", status, body)
+		}
+		t.Fatalf("after set-private: want a redirect to the NetBird login, got %d %q", status, body)
 	})
 
 	t.Run("cp", func(t *testing.T) {

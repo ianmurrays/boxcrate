@@ -50,22 +50,15 @@ func TestSecretsMustBePrivate(t *testing.T) {
 
 func TestLoadChecksPublisher(t *testing.T) {
 	for body, want := range map[string]string{
-		`{"owner_keys":["` + key + `"],"tailscale":{"enabled":true},"publisher":"tailscale-funnel"}`: "",
-		`{"owner_keys":["` + key + `"],"publisher":"tailscale-funnel"}`:                              "needs tailscale enabled",
-		`{"owner_keys":["` + key + `"],"publisher":"ngrok"}`:                                         `unknown publisher "ngrok"`,
+		`{"owner_keys":["` + key + `"],"tailscale":{"enabled":true},"publisher":"tailscale-funnel"}`:             "",
+		`{"owner_keys":["` + key + `"],"publisher":"tailscale-funnel"}`:                                          "needs tailscale enabled",
+		`{"owner_keys":["` + key + `"],"netbird":{"enabled":true,"proxy_domain":"prx.x"},"publisher":"netbird"}`: "",
+		`{"owner_keys":["` + key + `"],"netbird":{"enabled":true},"publisher":"netbird"}`:                        "needs netbird enabled with a proxy_domain",
+		`{"owner_keys":["` + key + `"],"publisher":"ngrok"}`:                                                     `unknown publisher "ngrok"`,
 	} {
 		_, err := Load(write(t, "c.json", body, 0o644))
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%s: got %v, want %q", body, err, want)
 		}
-	}
-}
-
-func TestLoadChecksTheNetBirdPublisher(t *testing.T) {
-	if _, err := Load(write(t, "c.json", `{"owner_keys":["`+key+`"],"netbird":{"enabled":true,"proxy_domain":"prx.example.com"},"publisher":"netbird"}`, 0o644)); err != nil {
-		t.Errorf("with a proxy domain: %v", err)
-	}
-	if _, err := Load(write(t, "c.json", `{"owner_keys":["`+key+`"],"netbird":{"enabled":true},"publisher":"netbird"}`, 0o644)); err == nil || !strings.Contains(err.Error(), "proxy_domain") {
-		t.Errorf("without a proxy domain: %v", err)
 	}
 }

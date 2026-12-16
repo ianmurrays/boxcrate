@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/ianmurrays/boxcrate/internal/mesh"
+	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
 )
 
@@ -26,14 +27,20 @@ func hasNetBird(devs []vmDevice) bool {
 
 // ensureService makes the VM's NetBird proxy service target its NetBird device: it creates the
 // service if the store has none or NetBird lost it, and re-points it if the device's peer
-// changed, as it does when NetBird deletes an ephemeral peer that was offline. It keeps the
-// service's SSO setting.
+// changed, as it does when NetBird deletes an ephemeral peer that was offline. SSO follows the
+// store: off only for a public VM with NetBird as the Publisher, so a set-private whose API call
+// failed, or a change of Publisher, is put right at the next start.
 func (d *vmDevices) ensureService(ctx context.Context, name string) error {
 	peer, err := d.services.PeerID(ctx, name)
 	if err != nil {
 		return fmt.Errorf("netbird proxy service: find the peer of %s: %w", name, err)
 	}
-	want := mesh.ProxyService{Name: name, Domain: name + "." + d.proxyDomain, PeerID: peer, Port: serviceTargetPort, SSO: true}
+	public, err := d.store.Public(ctx, name)
+	if err != nil {
+		return err
+	}
+	open := public && d.pub != nil && d.pub.p.Name() == publish.NetBirdName
+	want := mesh.ProxyService{Name: name, Domain: name + "." + d.proxyDomain, PeerID: peer, Port: serviceTargetPort, SSO: !open}
 	id, err := d.store.NetBirdService(ctx, name)
 	if err != nil {
 		return err
@@ -41,7 +48,7 @@ func (d *vmDevices) ensureService(ctx context.Context, name string) error {
 	if id != "" {
 		have, err := d.services.Get(ctx, id)
 		if err == nil {
-			want.ID, want.SSO = id, have.SSO
+			want.ID = id
 			if have == want {
 				return nil
 			}

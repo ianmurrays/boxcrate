@@ -24,8 +24,8 @@ const DefaultPath = "/etc/boxcrate/config.json"
 //	  "publisher": "tailscale-funnel"
 //	}
 //
-// publisher is "" (no Publisher: no VM can be public), "tailscale-funnel" or "netbird" (the
-// NetBird proxy service drops NetBird SSO).
+// publisher is "" (no Publisher: no VM can be public), "tailscale-funnel" or "netbird". An
+// install has at most one.
 type Config struct {
 	StateDir    string    `json:"state_dir"`
 	SecretsFile string    `json:"secrets_file"`
