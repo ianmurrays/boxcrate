@@ -49,8 +49,8 @@
 //     - Enabling later: with a VM made while "netbird" was off, turn it on and restart; the VM
 //     gets an http://<vm>.netbird.cloud URL.
 //     - HTTPS on NetBird: set "proxy_domain" in the netbird config to your proxy domain (such as
-//     prx.example.com) and give the policy port 80 from the proxy cluster too. The "netbird https"
-//     step checks the login redirect. Then by hand, during the test (put a t.Log pause or run
+//     prx.example.com); NetBird adds the policy from its proxy cluster to the target itself
+//     (docs/research/public-urls.md). The "netbird https" step checks the login redirect. Then by hand, during the test (put a t.Log pause or run
 //     `ssh boxcrate new vm-check` yourself): open https://<vm>.<proxy domain> in a browser, log
 //     in to NetBird, and see the VM's proxied port (`python3 -m http.server 8000` in the VM);
 //     its headers show X-Forwarded-Proto https. `ssh boxcrate share port <vm> 3000` switches it.
