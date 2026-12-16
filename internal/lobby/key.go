@@ -27,9 +27,12 @@ type keyView struct {
 
 // ParseKey parses one authorized_keys line, such as "ssh-ed25519 AAAA... me@laptop".
 func ParseKey(line string) (store.Key, error) {
-	pub, comment, _, _, err := gossh.ParseAuthorizedKey([]byte(line))
+	pub, comment, _, rest, err := gossh.ParseAuthorizedKey([]byte(line))
 	if err != nil {
 		return store.Key{}, err
+	}
+	if strings.TrimSpace(string(rest)) != "" {
+		return store.Key{}, errors.New("give one key at a time")
 	}
 	return store.Key{
 		Fingerprint: gossh.FingerprintSHA256(pub),
@@ -104,7 +107,7 @@ func runKeyRm(c *Call, fingerprint string) error {
 	case err != nil:
 		return err
 	}
-	return c.Print(map[string]string{"removed": fingerprint}, func(w io.Writer) {
+	return c.Print(map[string][]string{"removed": {fingerprint}}, func(w io.Writer) {
 		fmt.Fprintf(w, "removed %s\n", fingerprint)
 	})
 }

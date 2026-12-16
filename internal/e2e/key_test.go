@@ -1,10 +1,14 @@
 package e2e
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	gossh "golang.org/x/crypto/ssh"
+
+	"github.com/ianmurrays/boxcrate/internal/daemon"
+	"github.com/ianmurrays/boxcrate/internal/store"
 )
 
 type keyView struct {
@@ -94,11 +98,11 @@ func TestKeyRmRefusesTheKeyFromThenOn(t *testing.T) {
 	fp := gossh.FingerprintSHA256(laptop.PublicKey())
 
 	var got struct {
-		Removed string `json:"removed"`
+		Removed []string `json:"removed"`
 	}
 	h.SSH("key", "rm", fp, "--json").JSON(t, &got)
 
-	if got.Removed != fp {
+	if len(got.Removed) != 1 || got.Removed[0] != fp {
 		t.Errorf("got %+v", got)
 	}
 	if _, err := h.SSHWith(laptop, "", "ls"); err == nil || !strings.Contains(err.Error(), "unable to authenticate") {
@@ -139,6 +143,44 @@ func TestKeyNeedsASubcommand(t *testing.T) {
 	for _, args := range [][]string{{"key"}, {"key", "frob"}, {"key", "rm"}} {
 		if r := h.SSH(args...); r.Exit == 0 || !strings.Contains(r.Stderr, "usage: key add <public key> | rm <fingerprint> | ls") {
 			t.Errorf("%v: exit %d, stderr %q", args, r.Exit, r.Stderr)
+		}
+	}
+}
+
+func TestKeyAddRefusesSeveralKeysAtOnce(t *testing.T) {
+	h := Start(t)
+
+	r, err := h.SSHWith(h.OwnerKey, AuthorizedLine(NewKey(t), "a")+"\n"+AuthorizedLine(NewKey(t), "b")+"\n", "key", "add")
+
+	if err != nil || r.Exit == 0 || !strings.Contains(r.Stderr, "one key at a time") {
+		t.Errorf("err %v, result %+v", err, r)
+	}
+}
+
+func TestConfigKeysSeedOnlyTheFirstStart(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "boxcrate.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	useStore := func(_ *H, o *daemon.Options) { o.Store = st }
+	first := Start(t, useStore)
+	laptop := NewKey(t)
+	first.SSH(append([]string{"key", "add"}, strings.Fields(AuthorizedLine(laptop, "me@laptop"))...)...)
+	first.SSH("key", "rm", gossh.FingerprintSHA256(first.OwnerKey.PublicKey()))
+
+	// A restart with a config that still lists the first key and a new one.
+	newcomer := NewKey(t)
+	second := Start(t, useStore, func(_ *H, o *daemon.Options) {
+		o.OwnerKeys = append(o.OwnerKeys, AuthorizedLine(first.OwnerKey, "owner@test"), AuthorizedLine(newcomer, "new"))
+	})
+
+	if r, err := second.SSHWith(laptop, "", "ls"); err != nil || r.Exit != 0 {
+		t.Errorf("stored key: err %v, result %+v", err, r)
+	}
+	for name, k := range map[string]gossh.Signer{"removed": first.OwnerKey, "config": second.OwnerKey, "newcomer": newcomer} {
+		if _, err := second.SSHWith(k, "", "ls"); err == nil {
+			t.Errorf("%s key was let in", name)
 		}
 	}
 }
