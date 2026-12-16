@@ -67,7 +67,7 @@ func TestForwardedHeaders(t *testing.T) {
 	h := Start(t)
 	h.SSH("new", "vm1")
 	s := h.VMs.Serve("vm1", 4000, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "proto=%s host=%s for=%s", r.Header.Get("X-Forwarded-Proto"), r.Header.Get("X-Forwarded-Host"), r.Header.Get("X-Forwarded-For"))
+		fmt.Fprintf(w, "Host=%s proto=%s host=%s for=%s", r.Host, r.Header.Get("X-Forwarded-Proto"), r.Header.Get("X-Forwarded-Host"), r.Header.Get("X-Forwarded-For"))
 	}))
 	t.Cleanup(s.Close)
 
@@ -82,7 +82,8 @@ func TestForwardedHeaders(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 
 	// As on exe.dev: the full Host with its port, and prior X-Forwarded-For plus the client.
-	want := "proto=https host=vm1.tailscale.test:4000 for=203.0.113.7, 127.0.0.1"
+	// The Host header itself is the target's, which dev servers such as Vite accept.
+	want := "Host=127.0.0.1:4000 proto=https host=vm1.tailscale.test:4000 for=203.0.113.7, 127.0.0.1"
 	if string(b) != want {
 		t.Errorf("got  %q\nwant %q", b, want)
 	}

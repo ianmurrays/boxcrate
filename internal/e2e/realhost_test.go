@@ -174,16 +174,26 @@ func TestRealHost(t *testing.T) {
 		// A fresh VM serves nothing on port 8000, so the proxy's own 502 over a certificate the
 		// default trust store accepts shows trusted HTTPS, the Mesh Device and the proxy. The first
 		// request on a new device waits for Let's Encrypt.
+		// "connection refused" shows the proxy reached the VM's address; until the VM has one
+		// (about 20 s after new) the 502 says so instead, so retry for a while.
 		c := &http.Client{Timeout: 2 * time.Minute}
 		for _, u := range []string{privateURL, privateURL + ":3000"} {
-			resp, err := c.Get(u + "/")
-			if err != nil {
-				t.Fatalf("%s: %v", u, err)
+			var status int
+			var body string
+			for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+				resp, err := c.Get(u + "/")
+				if err != nil {
+					t.Fatalf("%s: %v", u, err)
+				}
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				status, body = resp.StatusCode, string(b)
+				if strings.Contains(body, "connection refused") {
+					break
+				}
 			}
-			b, _ := io.ReadAll(resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(b), "nothing answered on port") {
-				t.Fatalf("%s: %d %q", u, resp.StatusCode, b)
+			if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+				t.Fatalf("%s: %d %q", u, status, body)
 			}
 		}
 	})
