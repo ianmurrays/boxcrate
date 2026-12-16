@@ -29,7 +29,8 @@ func TestPlanWritesTheConfigAndSecretsThenStartsTheDaemon(t *testing.T) {
 	if strings.Contains(strings.Join(notes, "\n"), "not started") {
 		t.Errorf("notes say the daemon won't start: %q", notes)
 	}
-	w, d := steps[len(steps)-2], steps[len(steps)-1]
+	// First, so a declined Host step doesn't lose the credentials the Owner just entered.
+	w, d := steps[0], steps[len(steps)-1]
 	if w.Title != "Write the config and the secrets" || len(w.Files) != 2 || w.Files[0].Path != "/etc/boxcrate/config.json" || w.Files[0].Secret || w.Files[1].Path != "/etc/boxcrate/secrets.json" || !w.Files[1].Secret {
 		t.Fatalf("write step %+v", w)
 	}

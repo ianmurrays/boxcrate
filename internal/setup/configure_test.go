@@ -168,10 +168,13 @@ func TestConfigureNeedsAMeshAndAKey(t *testing.T) {
 	if _, _, _, err := configure(t, nil, config.Config{}, config.Secrets{}, "n", "n"); err == nil || !strings.Contains(err.Error(), "Mesh") {
 		t.Errorf("no Mesh: %v", err)
 	}
+	// Checked before anything changes in NetBird.
+	nb := &fakeNetBird{}
 	var out bytes.Buffer
-	p := &Prompt{In: bufio.NewReader(strings.NewReader("y\ntskey-client-x\nn\n\n")), Out: &out}
-	if _, _, err := Configure(context.Background(), p, MeshDeps{AuthorizedKeys: "# nothing\n"}, config.Config{}, config.Secrets{}); err == nil || !strings.Contains(err.Error(), "authorized_keys") {
-		t.Errorf("no keys: %v", err)
+	p := &Prompt{In: bufio.NewReader(strings.NewReader("n\ny\n\nnbp_admin\ny\ny\ny\n\n\n\n")), Out: &out}
+	d := MeshDeps{AuthorizedKeys: "# nothing\n", NetBird: func(string, string) NetBirdAPI { return nb }}
+	if _, _, err := Configure(context.Background(), p, d, config.Config{}, config.Secrets{}); err == nil || !strings.Contains(err.Error(), "authorized_keys") || nb.calls != nil {
+		t.Errorf("no keys: %v, NetBird calls %q", err, nb.calls)
 	}
 }
 

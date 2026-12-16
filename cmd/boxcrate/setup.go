@@ -18,7 +18,7 @@ import (
 
 func init() { subcommands["setup"] = runSetup }
 
-func runSetup(args []string) error {
+func runSetup(args []string) (err error) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	poolGiB := fs.Int("pool-size", 0, "size of the storage pool in GiB (asked if not given)")
 	fs.Parse(args)
@@ -60,6 +60,12 @@ func runSetup(args []string) error {
 		p.ReadSecret = func() (string, error) { b, err := term.ReadPassword(fd); return string(b), err }
 	}
 	deps := setup.MeshDeps{AuthorizedKeys: keys, NetBird: func(url, token string) setup.NetBirdAPI { return setup.NewNetBird(url, token) }}
+	// A setup key exists only in what NetBird returned at creation: say so if it isn't saved.
+	defer func() {
+		if _, saved, _ := setup.Current(); err != nil && sec.NetBirdSetupKey != oldKey && saved.NetBirdSetupKey != sec.NetBirdSetupKey {
+			fmt.Println("The NetBird setup key boxcrate created was not saved: delete it in the NetBird dashboard under Setup Keys.")
+		}
+	}()
 	if cfg, sec, err = setup.Configure(context.Background(), p, deps, cfg, sec); err != nil {
 		return err
 	}
@@ -70,9 +76,5 @@ func runSetup(args []string) error {
 	if err != nil {
 		return err
 	}
-	err = setup.Run(steps, notes, in, os.Stdout, setup.Apply)
-	if err != nil && sec.NetBirdSetupKey != oldKey {
-		fmt.Println("The NetBird setup key boxcrate created was not saved: delete it in the NetBird dashboard under Setup Keys.")
-	}
-	return err
+	return setup.Run(steps, notes, in, os.Stdout, setup.Apply)
 }

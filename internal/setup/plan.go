@@ -79,6 +79,11 @@ func Plan(f Facts, o Options) (steps []Step, notes []string, err error) {
 	if !f.KVM {
 		return nil, nil, errors.New("this Host has no KVM (/dev/kvm is missing), so it can't run VMs: enable virtualization in the firmware or use a machine with KVM")
 	}
+	// Written first, so a declined Host step doesn't lose the credentials the Owner just entered.
+	write := installStep(f, o.Install)
+	if write != nil {
+		steps = append(steps, *write)
+	}
 	if !f.Incus {
 		steps = append(steps, Step{Title: "Install Incus", Commands: []Command{cmd("apt-get", "install", "-y", "incus")}})
 	}
@@ -120,10 +125,6 @@ func Plan(f Facts, o Options) (steps []Step, notes []string, err error) {
 		notes = append(notes, "Docker is not installed: no DOCKER-USER rule. Run setup again after installing Docker.")
 	}
 
-	write := installStep(f, o.Install)
-	if write != nil {
-		steps = append(steps, *write)
-	}
 	configured := f.Config || o.Install != nil
 	if !configured {
 		notes = append(notes, "No "+config.DefaultPath+" yet: the daemon is enabled but not started. Start it with systemctl start "+DaemonUnit+" once the config exists.")

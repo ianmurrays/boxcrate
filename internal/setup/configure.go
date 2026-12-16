@@ -113,6 +113,13 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, cfg config.Config, se
 	if cfg.SecretsFile == "" {
 		cfg.SecretsFile = "/etc/boxcrate/secrets.json"
 	}
+	if len(cfg.OwnerKeys) == 0 {
+		cfg.OwnerKeys = authorizedKeys(d.AuthorizedKeys)
+		if len(cfg.OwnerKeys) == 0 {
+			return cfg, sec, errors.New("no SSH keys in your ~/.ssh/authorized_keys: add the key you will use for the Lobby and run setup again")
+		}
+		fmt.Fprintf(p.Out, "Importing %d key(s) from your ~/.ssh/authorized_keys as the Owner's keys.\n", len(cfg.OwnerKeys))
+	}
 	var err error
 
 	cfg.Tailscale.Enabled = p.Yes("Use Tailscale?", cfg.Tailscale.Enabled)
@@ -158,14 +165,6 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, cfg config.Config, se
 
 	if cfg.Tailscale.Enabled {
 		printTailscalePolicy(p.Out, cfg.Tailscale.Tag, cfg.Publisher == "tailscale-funnel")
-	}
-
-	if len(cfg.OwnerKeys) == 0 {
-		cfg.OwnerKeys = authorizedKeys(d.AuthorizedKeys)
-		if len(cfg.OwnerKeys) == 0 {
-			return cfg, sec, errors.New("no SSH keys in your ~/.ssh/authorized_keys: add the key you will use for the Lobby and run setup again")
-		}
-		fmt.Fprintf(p.Out, "Importing %d key(s) from your ~/.ssh/authorized_keys as the Owner's keys.\n", len(cfg.OwnerKeys))
 	}
 	return cfg, sec, nil
 }
