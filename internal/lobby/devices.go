@@ -9,12 +9,15 @@ type Devices interface {
 	Add(ctx context.Context, vm string) error
 	// Remove deletes the VM's Mesh Devices from every Mesh.
 	Remove(ctx context.Context, vm string) error
-	// URLs returns the VM's Private URLs, one per Mesh it has a device on.
+	// URLs returns the VM's Private URLs, one per enabled Mesh. A Mesh on which the VM has no
+	// running device is marked down.
 	URLs(vm string) []PrivateURL
 }
 
-// PrivateURL is a VM's Private URL on one Mesh. Ports 3000 to 9999 are at URL:<port>.
+// PrivateURL is a VM's Private URL on one Mesh. Ports 3000 to 9999 are at URL:<port> on
+// HTTPS URLs.
 type PrivateURL struct {
 	Mesh string `json:"mesh"`
-	URL  string `json:"url"`
+	URL  string `json:"url"` // empty when down
+	Up   bool   `json:"up"`
 }

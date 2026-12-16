@@ -11,6 +11,9 @@ import (
 type vmView struct {
 	Name        string       `json:"name"`
 	State       string       `json:"state"`
+	CPU         int          `json:"cpu"`
+	MemoryGiB   int          `json:"memory_gib"`
+	DiskGiB     int          `json:"disk_gib"`
 	Port        int          `json:"port"` // the port the Private URLs proxy to
 	PrivateURLs []PrivateURL `json:"private_urls"`
 	Visibility  string       `json:"visibility"`           // "private" or "public"
@@ -19,6 +22,10 @@ type vmView struct {
 
 // viewVM reads a VM's current state from the backend.
 func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
+	v, err := c.Store.VM(ctx, name)
+	if err != nil {
+		return vmView{}, err
+	}
 	st, err := c.VMs.State(ctx, name)
 	if errors.Is(err, vm.ErrNotFound) {
 		st = "missing" // in the store but gone from the backend
@@ -29,14 +36,17 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 	if err != nil {
 		return vmView{}, err
 	}
-	v := vmView{Name: name, State: st, Port: port, PrivateURLs: c.Devices.URLs(name), Visibility: "private"}
+	out := vmView{
+		Name: name, State: st, CPU: v.CPU, MemoryGiB: v.MemoryGiB, DiskGiB: v.DiskGiB,
+		Port: port, PrivateURLs: c.Devices.URLs(name), Visibility: "private",
+	}
 	if public, err := c.Store.Public(ctx, name); err != nil {
 		return vmView{}, err
 	} else if public {
-		v.Visibility = "public"
+		out.Visibility = "public"
 		if c.Publisher != nil {
-			v.PublicURL = c.Publisher.PublicURL(name)
+			out.PublicURL = c.Publisher.PublicURL(name)
 		}
 	}
-	return v, nil
+	return out, nil
 }

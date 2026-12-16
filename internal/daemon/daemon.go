@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
@@ -40,7 +41,8 @@ type Daemon struct {
 	vms     *vmDevices
 }
 
-// Start joins the Lobby's Mesh Device on every Mesh and serves the Lobby on its port 22.
+// Start joins the Lobby's Mesh Device on every Mesh and serves the Lobby on its port 22. It
+// starts when at least one Mesh works, and VMs get devices only on the Meshes that work.
 func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if len(o.Meshes) == 0 {
 		return nil, errors.New("no Mesh enabled")
@@ -59,25 +61,26 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		deps.Publisher = vms.pub // only when set: a nil *publication would not be a nil interface
 	}
 	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, deps)}
+	// Each Mesh that fails is logged and skipped, so one outage doesn't take down the others.
+	var failed error
+	var lns []net.Listener
 	for _, m := range o.Meshes {
-		dev, err := m.AddDevice(ctx, LobbyDevice)
+		ln, err := d.joinLobby(ctx, m)
 		if err != nil {
-			d.Close()
-			return nil, fmt.Errorf("%s: %w", m.Name(), err)
+			err = fmt.Errorf("%s: %w", m.Name(), err)
+			log.Printf("boxcrate: %v; its URLs are down until the next start", err)
+			failed = errors.Join(failed, err)
+			continue
 		}
-		if dev.Name() != LobbyDevice {
-			// Someone else holds the name, so `ssh boxcrate` would not reach this Lobby.
-			// Remove leaves the other device alone and deletes only the one we just joined.
-			rerr := dev.Remove(ctx)
-			d.Close()
-			return nil, errors.Join(fmt.Errorf("%s: the Lobby joined as %q, not %q: the name is taken; remove the other device and restart", m.Name(), dev.Name(), LobbyDevice), rerr)
-		}
-		d.devices = append(d.devices, dev)
-		ln, err := dev.Listen("tcp", ":22")
-		if err != nil {
-			d.Close()
-			return nil, fmt.Errorf("%s: listen on %s:22: %w", m.Name(), dev.Name(), err)
-		}
+		vms.up = append(vms.up, m)
+		lns = append(lns, ln)
+	}
+	if len(vms.up) == 0 {
+		d.Close()
+		return nil, fmt.Errorf("no Mesh works: %w", failed)
+	}
+	// Serve only now: vms.up is fixed from here on.
+	for _, ln := range lns {
 		go d.lobby.Serve(ln)
 	}
 	// Rejoin every VM's Mesh Devices. A VM that fails keeps running without its Private URLs.
@@ -87,12 +90,29 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		return nil, err
 	}
 	for _, v := range stored {
-		if err := vms.Add(ctx, v.Name); err != nil {
-			log.Printf("boxcrate: %s: Private URLs are down: %v", v.Name, err)
-		}
+		vms.rejoin(ctx, v.Name)
 	}
 	republish(ctx, o.Store, vms.pub, stored)
 	return d, nil
+}
+
+// joinLobby joins the Lobby's Mesh Device on m and listens on its port 22.
+func (d *Daemon) joinLobby(ctx context.Context, m mesh.Mesh) (net.Listener, error) {
+	dev, err := m.AddDevice(ctx, LobbyDevice)
+	if err != nil {
+		return nil, err
+	}
+	if dev.Name() != LobbyDevice {
+		// Someone else holds the name, so `ssh boxcrate` would not reach this Lobby.
+		// Remove leaves the other device alone and deletes only the one we just joined.
+		return nil, errors.Join(fmt.Errorf("the Lobby joined as %q, not %q: the name is taken; remove the other device and restart", dev.Name(), LobbyDevice), dev.Remove(ctx))
+	}
+	ln, err := dev.Listen("tcp", ":22")
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("listen on %s:22: %w", dev.Name(), err), dev.Close())
+	}
+	d.devices = append(d.devices, dev)
+	return ln, nil
 }
 
 // Close stops the Lobby and its Mesh Devices, keeping their state for the next start.

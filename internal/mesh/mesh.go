@@ -23,9 +23,13 @@ type Device interface {
 	FQDN() string
 	// Listen opens a listener on the device, such as ("tcp", ":22").
 	Listen(network, addr string) (net.Listener, error)
-	// ListenHTTPS returns a listener of TLS connections, with a certificate trusted for FQDN,
-	// arriving on any port for which HTTPSPort is true. Each connection's LocalAddr is a
-	// *net.TCPAddr with the port it arrived on.
+	// URL is the device's Private URL, such as "https://boxcrate.example.ts.net", or
+	// "http://vm1.netbird.cloud" on a Mesh without trusted certificates.
+	URL() string
+	// ListenHTTPS returns a listener of the connections to URL: TLS connections, with a
+	// certificate trusted for FQDN, arriving on any port for which HTTPSPort is true. On a Mesh
+	// whose URL is plain HTTP they are plain connections to port 80. Each connection's LocalAddr
+	// is a *net.TCPAddr with the port it arrived on.
 	ListenHTTPS() (net.Listener, error)
 	// Close stops the device and keeps its state, so a restart rejoins as the same device.
 	Close() error

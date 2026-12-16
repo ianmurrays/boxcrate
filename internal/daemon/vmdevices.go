@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"sync"
@@ -17,7 +18,8 @@ import (
 
 // vmDevices runs every VM's Mesh Devices, each serving the VM's proxy. It implements lobby.Devices.
 type vmDevices struct {
-	meshes []mesh.Mesh
+	meshes []mesh.Mesh // every enabled Mesh
+	up     []mesh.Mesh // the Meshes the Lobby joined at start; set before the Lobby serves
 	store  *store.Store
 	vms    vm.Backend
 	pub    *publication // nil without a Publisher
@@ -50,36 +52,61 @@ func (d *vmDevices) devices(name string) map[string]mesh.Device {
 	return out
 }
 
+// Add joins the VM's device on every Mesh that is up. A Mesh that is down gets no device and
+// no name check until the next start.
 func (d *vmDevices) Add(ctx context.Context, name string) error {
-	h := d.handler(name)
 	var added []vmDevice
-	fail := func(err error) error {
-		for _, a := range added {
-			err = errors.Join(err, a.remove(context.WithoutCancel(ctx)))
-		}
-		return err
-	}
-	for _, m := range d.meshes {
-		dev, err := m.AddDevice(ctx, name)
+	for _, m := range d.up {
+		v, err := d.join(ctx, m, name)
 		if err != nil {
-			return fail(fmt.Errorf("%s: %w", m.Name(), err))
+			for _, a := range added {
+				err = errors.Join(err, a.remove(context.WithoutCancel(ctx)))
+			}
+			return err
 		}
-		added = append(added, vmDevice{mesh: m.Name(), dev: dev})
-		if dev.Name() != name {
-			return fail(fmt.Errorf("the name %q is taken on %s (the device joined as %q); pick another name", name, m.Name(), dev.Name()))
-		}
-		ln, err := dev.ListenHTTPS()
-		if err != nil {
-			return fail(fmt.Errorf("%s: listen on %s: %w", m.Name(), dev.FQDN(), err))
-		}
-		srv := &http.Server{Handler: h}
-		added[len(added)-1].srv = srv
-		go srv.Serve(ln)
+		added = append(added, v)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.running[name] = added
 	return nil
+}
+
+// rejoin joins the VM's device on every Mesh that is up, at start. A Mesh that fails is logged,
+// and the VM keeps its URLs on the others.
+func (d *vmDevices) rejoin(ctx context.Context, name string) {
+	var added []vmDevice
+	for _, m := range d.up {
+		v, err := d.join(ctx, m, name)
+		if err != nil {
+			log.Printf("boxcrate: %s: Private URL on %s is down: %v", name, m.Name(), err)
+			continue
+		}
+		added = append(added, v)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.running[name] = added
+}
+
+// join joins the VM's device on m and serves its proxy there. If m gives the device another
+// name, because the name is taken there, join removes it and fails.
+func (d *vmDevices) join(ctx context.Context, m mesh.Mesh, name string) (vmDevice, error) {
+	dev, err := m.AddDevice(ctx, name)
+	if err != nil {
+		return vmDevice{}, fmt.Errorf("%s: %w", m.Name(), err)
+	}
+	v := vmDevice{mesh: m.Name(), dev: dev}
+	if dev.Name() != name {
+		return vmDevice{}, errors.Join(fmt.Errorf("the name %q is taken on %s (the device joined as %q); pick another name", name, m.Name(), dev.Name()), v.remove(context.WithoutCancel(ctx)))
+	}
+	ln, err := dev.ListenHTTPS()
+	if err != nil {
+		return vmDevice{}, errors.Join(fmt.Errorf("%s: listen on %s: %w", m.Name(), dev.FQDN(), err), v.remove(context.WithoutCancel(ctx)))
+	}
+	v.srv = &http.Server{Handler: d.handler(name)}
+	go v.srv.Serve(ln)
+	return v, nil
 }
 
 func (d *vmDevices) Remove(ctx context.Context, name string) error {
@@ -97,12 +124,20 @@ func (d *vmDevices) Remove(ctx context.Context, name string) error {
 	return err
 }
 
+// URLs returns one Private URL per enabled Mesh. A Mesh without a running device for the VM is
+// marked down, with no URL.
 func (d *vmDevices) URLs(name string) []lobby.PrivateURL {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := []lobby.PrivateURL{}
-	for _, v := range d.running[name] {
-		out = append(out, lobby.PrivateURL{Mesh: v.mesh, URL: "https://" + v.dev.FQDN()})
+	for _, m := range d.meshes {
+		u := lobby.PrivateURL{Mesh: m.Name()}
+		for _, v := range d.running[name] {
+			if v.mesh == m.Name() {
+				u.URL, u.Up = v.dev.URL(), true
+			}
+		}
+		out = append(out, u)
 	}
 	return out
 }

@@ -11,7 +11,8 @@ import (
 	"strconv"
 )
 
-// New returns the handler for one VM's Private URL. A request that arrived on port 443 goes to
+// New returns the handler for one VM's Private URL. A request that arrived on port 443, or 80 for
+// a plain-HTTP Private URL, goes to
 // the VM's proxied port, read from port on every request so `share port` applies at once; one
 // that arrived on any other port goes to the same port in the VM. dial connects to a port in
 // the VM.
@@ -46,7 +47,7 @@ func New(vm string, port func(context.Context) (int, error), dial func(ctx conte
 		if a, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
 			p = a.Port
 		}
-		if p == 443 {
+		if p == 443 || p == 80 {
 			var err error
 			if p, err = port(r.Context()); err != nil {
 				http.Error(w, "boxcrate: "+err.Error(), http.StatusBadGateway)

@@ -18,10 +18,21 @@ type Mesh struct {
 	devices map[string]*Device
 	taken   map[string]bool
 	cert    certOnce
+	plain   bool
+	// Fail, when set, makes AddDevice fail with it, as a Mesh that is down does.
+	Fail error
 }
 
 func New(name string) *Mesh {
 	return &Mesh{name: name, devices: map[string]*Device{}, taken: map[string]bool{}}
+}
+
+// NewPlain is a Mesh without trusted certificates, as NetBird is: its devices serve plain HTTP
+// on port 80.
+func NewPlain(name string) *Mesh {
+	m := New(name)
+	m.plain = true
+	return m
 }
 
 // Taken marks a name as held by someone else, so a device asking for it gets "<name>-1",
@@ -37,6 +48,9 @@ func (m *Mesh) Name() string { return m.name }
 func (m *Mesh) AddDevice(_ context.Context, name string) (mesh.Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
 	if m.taken[name] {
 		name += "-1"
 	}
@@ -87,6 +101,13 @@ type Device struct {
 func (d *Device) Name() string { return d.name }
 
 func (d *Device) FQDN() string { return d.name + "." + d.m.name + ".test" }
+
+func (d *Device) URL() string {
+	if d.m.plain {
+		return "http://" + d.FQDN()
+	}
+	return "https://" + d.FQDN()
+}
 
 func (d *Device) Listen(network, addr string) (net.Listener, error) {
 	ln, err := net.Listen(network, "127.0.0.1:0")

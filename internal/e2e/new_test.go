@@ -49,7 +49,7 @@ func TestNewRefusesTakenName(t *testing.T) {
 func TestNewRefusesBadNames(t *testing.T) {
 	h := Start(t)
 
-	for _, name := range []string{"Vm1", "-vm", "vm_1", "a.b", "123", "1vm", strings.Repeat("a", 59)} {
+	for _, name := range []string{"Vm1", "vm-", "vm_1", "a.b", "123", "1vm", strings.Repeat("a", 59)} {
 		r := h.SSH("new", name)
 		if r.Exit == 0 || !strings.Contains(r.Stderr, "invalid name") {
 			t.Errorf("%q: exit %d, stderr %q", name, r.Exit, r.Stderr)
@@ -60,12 +60,12 @@ func TestNewRefusesBadNames(t *testing.T) {
 	}
 }
 
-func TestNewNeedsExactlyOneName(t *testing.T) {
+func TestNewTakesAtMostOneName(t *testing.T) {
 	h := Start(t)
 
-	for _, args := range [][]string{{"new"}, {"new", "a", "b"}} {
+	for _, args := range [][]string{{"new", "a", "b"}} {
 		r := h.SSH(args...)
-		if r.Exit == 0 || !strings.Contains(r.Stderr, "usage: new <name>") {
+		if r.Exit == 0 || !strings.Contains(r.Stderr, "usage: new [name]") {
 			t.Errorf("%v: exit %d, stderr %q", args, r.Exit, r.Stderr)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/config"
 	"github.com/ianmurrays/boxcrate/internal/daemon"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
+	"github.com/ianmurrays/boxcrate/internal/mesh/netbird"
 	"github.com/ianmurrays/boxcrate/internal/mesh/tailscale"
 	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
@@ -62,6 +63,12 @@ func runDaemon(args []string) error {
 			return errors.New("tailscale is enabled but tailscale_oauth_client_secret is empty")
 		}
 		meshes = append(meshes, &tailscale.Mesh{StateDir: cfg.StateDir, ClientSecret: secrets.TailscaleOAuthClientSecret, Tag: cfg.Tailscale.Tag})
+	}
+	if cfg.NetBird.Enabled {
+		if secrets.NetBirdSetupKey == "" || secrets.NetBirdAdminToken == "" {
+			return errors.New("netbird is enabled but netbird_setup_key or netbird_admin_token is empty")
+		}
+		meshes = append(meshes, &netbird.Mesh{StateDir: cfg.StateDir, ManagementURL: cfg.NetBird.ManagementURL, SetupKey: secrets.NetBirdSetupKey, PreSharedKey: secrets.NetBirdPreSharedKey, AdminToken: secrets.NetBirdAdminToken})
 	}
 
 	var pub publish.Publisher
