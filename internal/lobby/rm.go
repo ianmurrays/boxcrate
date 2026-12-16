@@ -34,8 +34,11 @@ func runRm(c *Call) error {
 			errs = append(errs, fmt.Errorf("delete %s: %w", name, err))
 			continue
 		}
+		// Keep the VM in the store until its Mesh Devices and NetBird proxy service are gone, so
+		// running rm again retries what failed.
 		if err := c.Devices.Remove(c.Ctx, name); err != nil {
-			errs = append(errs, fmt.Errorf("remove the Mesh Devices of %s: %w", name, err))
+			errs = append(errs, fmt.Errorf("remove the Mesh Devices of %s: %w; run rm %s again", name, err, name))
+			continue
 		}
 		if err := c.Store.DeleteVM(c.Ctx, name); err != nil {
 			errs = append(errs, err)

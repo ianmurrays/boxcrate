@@ -32,8 +32,9 @@ type Options struct {
 	VMKey gossh.Signer
 	// Publisher gives VMs their Public URL; nil when the install has none.
 	Publisher publish.Publisher
-	// NetBirdProxy, when set with NetBirdProxyDomain, gives every VM an HTTPS URL as a NetBird
-	// proxy service at <vm>.<NetBirdProxyDomain>, behind NetBird SSO.
+	// NetBirdProxy, when set with NetBirdProxyDomain and a NetBird Mesh, gives every VM an HTTPS
+	// URL as a NetBird proxy service at <vm>.<NetBirdProxyDomain>, behind NetBird SSO. Set without
+	// them, it deletes the services VMs got before NetBird or its proxy domain was turned off.
 	NetBirdProxy       mesh.ProxyServices
 	NetBirdProxyDomain string // such as "prx.example.com"
 }
@@ -59,7 +60,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		return err == nil && ok
 	}
 	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}, withService: map[string]bool{}}
-	if o.NetBirdProxy != nil && o.NetBirdProxyDomain != "" {
+	if o.NetBirdProxy != nil && o.NetBirdProxyDomain != "" && hasNetBirdMesh(o.Meshes) {
 		vms.services, vms.proxyDomain = o.NetBirdProxy, o.NetBirdProxyDomain
 	}
 	deps := lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL}
@@ -95,6 +96,9 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if err != nil {
 		d.Close()
 		return nil, err
+	}
+	if vms.services == nil {
+		dropServices(ctx, o.Store, o.NetBirdProxy, stored)
 	}
 	for _, v := range stored {
 		vms.rejoin(ctx, v.Name)

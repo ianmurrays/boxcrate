@@ -204,3 +204,44 @@ func TestCpGivesTheCopyItsOwnNetBirdProxyService(t *testing.T) {
 		t.Errorf("service domains %v", domains)
 	}
 }
+
+func TestDisablingNetBirdDeletesTheProxyServices(t *testing.T) {
+	h := Start(t, WithNetBirdProxy())
+	h.SSH("new", "vm1")
+
+	if err := h.RestartWith(t, h.Mesh); err != nil {
+		t.Fatal(err)
+	}
+
+	if s := h.NetBirdAPI.Services(); len(s) != 0 {
+		t.Errorf("services left after NetBird was turned off: %+v", s)
+	}
+	if err := h.RestartWith(t, h.Mesh, h.NetBird); err != nil {
+		t.Fatal(err)
+	}
+	serve(h, "vm1", 8000)
+	if _, _, body := h.NetBirdAPI.Fetch(t, "https://vm1.prx.test/", true); body != "port 8000 /" {
+		t.Errorf("after turning NetBird on again: %q", body)
+	}
+}
+
+func TestRmKeepsTheVMUntilItsServiceIsDeleted(t *testing.T) {
+	h := Start(t, WithNetBirdProxy())
+	h.SSH("new", "vm1")
+	h.NetBirdAPI.FailDelete = errors.New("api down")
+
+	if r := h.SSH("rm", "vm1"); r.Exit == 0 || !strings.Contains(r.Stderr, "api down") {
+		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+	if out := h.SSH("ls").Stdout; !strings.Contains(out, "vm1") {
+		t.Fatalf("rm forgot vm1 with its service left:\n%s", out)
+	}
+
+	h.NetBirdAPI.FailDelete = nil
+	if r := h.SSH("rm", "vm1"); r.Exit != 0 {
+		t.Fatalf("second rm: exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+	if s := h.NetBirdAPI.Services(); len(s) != 0 {
+		t.Errorf("services left: %+v", s)
+	}
+}

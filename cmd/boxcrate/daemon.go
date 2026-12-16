@@ -71,9 +71,14 @@ func runDaemon(args []string) error {
 		meshes = append(meshes, &netbird.Mesh{StateDir: cfg.StateDir, ManagementURL: cfg.NetBird.ManagementURL, SetupKey: secrets.NetBirdSetupKey, PreSharedKey: secrets.NetBirdPreSharedKey, AdminToken: secrets.NetBirdAdminToken})
 	}
 
+	// With NetBird or its proxy domain off, the API still deletes the services VMs got before.
 	var proxy mesh.ProxyServices
-	if cfg.NetBird.Enabled && cfg.NetBird.ProxyDomain != "" {
+	var proxyDomain string
+	if secrets.NetBirdAdminToken != "" {
 		proxy = netbird.NewServices(cfg.NetBird.ManagementURL, secrets.NetBirdAdminToken)
+	}
+	if cfg.NetBird.Enabled {
+		proxyDomain = cfg.NetBird.ProxyDomain
 	}
 	var pub publish.Publisher
 	switch cfg.Publisher {
@@ -85,11 +90,31 @@ func runDaemon(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, Publisher: pub, NetBirdProxy: proxy, NetBirdProxyDomain: cfg.NetBird.ProxyDomain})
+	// Before Start: once the Lobby serves, a new VM's state may exist before the store has it.
+	pruneState(ctx, cfg.StateDir, st)
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, Publisher: pub, NetBirdProxy: proxy, NetBirdProxyDomain: proxyDomain})
 	if err != nil {
 		return err
 	}
 	log.Printf("boxcrate: Lobby is up")
 	<-ctx.Done()
 	return d.Close()
+}
+
+// pruneState deletes the Mesh state of devices whose VM is gone, such as one removed while its
+// Mesh was down or turned off. A failure is only logged.
+func pruneState(ctx context.Context, dir string, st *store.Store) {
+	vms, err := st.VMs(ctx)
+	if err != nil {
+		log.Printf("boxcrate: prune Mesh state: %v", err)
+		return
+	}
+	keep := map[string]bool{daemon.LobbyDevice: true}
+	for _, v := range vms {
+		keep[v.Name] = true
+	}
+	kept := func(name string) bool { return keep[name] }
+	if err := errors.Join(tailscale.PruneState(dir, kept), netbird.PruneState(dir, kept)); err != nil {
+		log.Printf("boxcrate: prune Mesh state: %v", err)
+	}
 }

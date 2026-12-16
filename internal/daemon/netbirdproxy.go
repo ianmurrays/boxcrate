@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 	"github.com/ianmurrays/boxcrate/internal/publish"
@@ -14,6 +15,39 @@ import (
 // targets: the plain-HTTP Private URL, which goes to the VM's proxied port. So `share port`
 // needs no API call.
 const serviceTargetPort = 80
+
+// hasNetBirdMesh reports whether NetBird is one of the enabled Meshes.
+func hasNetBirdMesh(ms []mesh.Mesh) bool {
+	for _, m := range ms {
+		if m.Name() == "netbird" {
+			return true
+		}
+	}
+	return false
+}
+
+// dropServices deletes the NetBird proxy service of every VM that has one, once NetBird or its
+// proxy domain is turned off, and forgets it. Without the API it logs what is left; a failure
+// keeps the service's ID, so the next start tries again.
+func dropServices(ctx context.Context, st *store.Store, api mesh.ProxyServices, vms []store.VM) {
+	for _, v := range vms {
+		id, err := st.NetBirdService(ctx, v.Name)
+		if err != nil || id == "" {
+			continue
+		}
+		if api == nil {
+			log.Printf("boxcrate: %s: NetBird proxy service %s is left: boxcrate needs the NetBird Admin token to delete it", v.Name, id)
+			continue
+		}
+		if err := api.Delete(ctx, id); err != nil && !errors.Is(err, mesh.ErrNoService) {
+			log.Printf("boxcrate: %s: delete NetBird proxy service %s: %v", v.Name, id, err)
+			continue
+		}
+		if err := st.SetNetBirdService(ctx, v.Name, ""); err != nil {
+			log.Printf("boxcrate: %s: %v", v.Name, err)
+		}
+	}
+}
 
 // hasNetBird reports whether the VM has a running device on the NetBird Mesh.
 func hasNetBird(devs []vmDevice) bool {

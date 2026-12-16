@@ -30,6 +30,8 @@ type ProxyServices struct {
 	updates  int
 	// Fail, when set, makes Create fail with it, as an API that is down does.
 	Fail error
+	// FailDelete, when set, makes Delete fail with it.
+	FailDelete error
 }
 
 // NewProxyServices returns a fake whose peers are the devices on m.
@@ -90,6 +92,9 @@ func (p *ProxyServices) Update(_ context.Context, s mesh.ProxyService) error {
 func (p *ProxyServices) Delete(_ context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.FailDelete != nil {
+		return p.FailDelete
+	}
 	if _, ok := p.services[id]; !ok {
 		return mesh.ErrNoService
 	}
