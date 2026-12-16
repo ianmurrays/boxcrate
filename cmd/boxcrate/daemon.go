@@ -53,7 +53,7 @@ func runDaemon(args []string) error {
 	if err != nil {
 		return err
 	}
-	vms.SSHKey = vmKey.PublicKey()
+	vms.SSHKey = vmKey
 
 	var meshes []mesh.Mesh
 	if cfg.Tailscale.Enabled {

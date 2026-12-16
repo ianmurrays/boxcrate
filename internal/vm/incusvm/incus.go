@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 
 	incus "github.com/lxc/incus/v6/client"
 	"github.com/lxc/incus/v6/shared/api"
@@ -23,8 +24,12 @@ const DefaultImage = "images:ubuntu/24.04/cloud"
 // Backend creates VMs on the local Incus server.
 type Backend struct {
 	c incus.InstanceServer
-	// SSHKey is put in ubuntu's authorized_keys in every new VM, for `<vm>@boxcrate`.
-	SSHKey gossh.PublicKey
+	// SSHKey logs in to every new VM as ubuntu, for `<vm>@boxcrate` and the In-VM dialer: its
+	// public key is put in ubuntu's authorized_keys.
+	SSHKey gossh.Signer
+
+	tunnelOnce sync.Once
+	tunnel     *sshDialer
 }
 
 // Connect connects to the local Incus socket ($INCUS_SOCKET or the default path).
@@ -65,7 +70,7 @@ func (b *Backend) Create(ctx context.Context, s vm.Spec) error {
 func (b *Backend) userData() string {
 	s := "#cloud-config\npackage_update: true\npackages: [openssh-server]\n"
 	if b.SSHKey != nil {
-		s += fmt.Sprintf("ssh_authorized_keys:\n  - %q\n", strings.TrimSpace(string(gossh.MarshalAuthorizedKey(b.SSHKey))))
+		s += fmt.Sprintf("ssh_authorized_keys:\n  - %q\n", strings.TrimSpace(string(gossh.MarshalAuthorizedKey(b.SSHKey.PublicKey()))))
 	}
 	return s
 }
