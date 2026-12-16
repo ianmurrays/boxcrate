@@ -27,7 +27,7 @@ func (b *Backend) Start(ctx context.Context, name string) error {
 // A user stop records the VM as stopped, so Incus leaves it stopped after a Host reboot.
 func (b *Backend) Stop(ctx context.Context, name string) error {
 	err := b.setState(ctx, name, api.InstanceStatePut{Action: "stop", Timeout: 30})
-	if err == nil || err == vm.ErrNotFound {
+	if err == nil || err == vm.ErrNotFound || ctx.Err() != nil { // never force off a VM because the Owner hung up
 		return err
 	}
 	if st, serr := b.State(ctx, name); serr == nil && st == vm.Stopped {

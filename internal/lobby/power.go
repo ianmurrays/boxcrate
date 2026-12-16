@@ -17,13 +17,13 @@ func init() {
 		act func(b vm.Backend, st string) func(context.Context, string) error
 	}{
 		{Command{Name: "stop", Args: "<name>", Summary: "stop a VM, keeping its disk"}, func(b vm.Backend, st string) func(context.Context, string) error {
-			if st == vm.Running {
-				return b.Stop
+			if st != vm.Stopped {
+				return b.Stop // Incus's own error reaches the Owner for states such as frozen
 			}
 			return nil
 		}},
 		{Command{Name: "start", Args: "<name>", Summary: "start a stopped VM"}, func(b vm.Backend, st string) func(context.Context, string) error {
-			if st == vm.Stopped {
+			if st != vm.Running {
 				return b.Start
 			}
 			return nil
