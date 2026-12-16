@@ -43,7 +43,7 @@ func runNew(c *Call) error {
 	if len(args) > 1 {
 		return usageError(newCmd)
 	}
-	userData, err := c.userData(o.setupScript)
+	script, keys, err := c.setupScriptAndKeys(o.setupScript)
 	if err != nil {
 		return err
 	}
@@ -61,17 +61,29 @@ func runNew(c *Call) error {
 		}
 		return errors.Join(err, c.Store.DeleteVM(ctx, name))
 	}
-	spec := vm.Spec{Name: name, CPU: o.cpu, MemoryGiB: o.memoryGiB, DiskGiB: o.diskGiB, Image: o.image, UserData: userData}
+	// Join the Mesh Devices first: it is the name check on every Mesh, and cheap to undo.
+	if err := c.Devices.Add(ctx, name); err != nil {
+		return errors.Join(err, c.Store.DeleteVM(ctx, name))
+	}
+	spec := vm.Spec{
+		Name: name, CPU: o.cpu, MemoryGiB: o.memoryGiB, DiskGiB: o.diskGiB, Image: o.image,
+		AuthorizedKeys: keys, SetupScript: script,
+	}
 	if err := c.VMs.Create(ctx, spec); err != nil {
 		// The VM may exist but have failed to start; remove it so no half-made VM is left behind.
-		err = errors.Join(err, c.VMs.Delete(ctx, name), c.Store.DeleteVM(ctx, name))
+		err = errors.Join(err, c.VMs.Delete(ctx, name), c.Devices.Remove(ctx, name), c.Store.DeleteVM(ctx, name))
 		return fmt.Errorf("create %s: %w", name, err)
 	}
 	v, err := c.viewVM(ctx, name)
 	if err != nil {
 		return err
 	}
-	return c.Print(v, func(w io.Writer) { fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State) })
+	return c.Print(v, func(w io.Writer) {
+		fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State)
+		for _, u := range v.PrivateURLs {
+			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
+		}
+	})
 }
 
 // parseNew parses new's flags, which may come before or after the name, and returns the

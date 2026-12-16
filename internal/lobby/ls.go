@@ -3,6 +3,7 @@ package lobby
 import (
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 )
 
@@ -25,9 +26,13 @@ func runLs(c *Call) error {
 	}
 	return c.Print(views, func(w io.Writer) {
 		tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tSTATE\tCPU\tMEMORY\tDISK")
+		fmt.Fprintln(tw, "NAME\tSTATE\tCPU\tMEMORY\tDISK\tPORT\tURLS")
 		for _, v := range views {
-			fmt.Fprintf(tw, "%s\t%s\t%d\t%dGiB\t%dGiB\n", v.Name, v.State, v.CPU, v.MemoryGiB, v.DiskGiB)
+			var urls []string
+			for _, u := range v.PrivateURLs {
+				urls = append(urls, u.URL)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%dGiB\t%dGiB\t%d\t%s\n", v.Name, v.State, v.CPU, v.MemoryGiB, v.DiskGiB, v.Port, strings.Join(urls, " "))
 		}
 		tw.Flush()
 	})

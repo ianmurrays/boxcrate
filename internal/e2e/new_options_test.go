@@ -1,8 +1,6 @@
 package e2e
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -131,68 +129,18 @@ func TestNewImage(t *testing.T) {
 	}
 }
 
-// cloudConfig is the part of a VM's cloud-init user-data the Owner relies on.
-type cloudConfig struct {
-	Users []struct {
-		Name              string   `json:"name"`
-		Sudo              string   `json:"sudo"`
-		SSHAuthorizedKeys []string `json:"ssh_authorized_keys"`
-	} `json:"users"`
-	WriteFiles []struct {
-		Path, Content, Encoding string
-	} `json:"write_files"`
-	Runcmd [][]string `json:"runcmd"`
-}
-
-func (h *H) cloudConfig(name string) cloudConfig {
-	h.t.Helper()
-	ud := h.VMs.Spec(name).UserData
-	doc, ok := strings.CutPrefix(ud, "#cloud-config\n")
-	if !ok {
-		h.t.Fatalf("user-data is not #cloud-config: %q", ud)
-	}
-	var c cloudConfig
-	if err := json.Unmarshal([]byte(doc), &c); err != nil {
-		h.t.Fatalf("user-data: %v\n%s", err, doc)
-	}
-	return c
-}
-
-// setupScript returns the script cloud-init runs at first boot, or "" if none.
-func (c cloudConfig) setupScript(t *testing.T) string {
-	t.Helper()
-	if len(c.Runcmd) == 0 {
-		return ""
-	}
-	if len(c.Runcmd) != 1 || len(c.Runcmd[0]) != 1 {
-		t.Fatalf("runcmd %v", c.Runcmd)
-	}
-	for _, f := range c.WriteFiles {
-		if f.Path == c.Runcmd[0][0] && f.Encoding == "b64" {
-			b, err := base64.StdEncoding.DecodeString(f.Content)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(b)
-		}
-	}
-	t.Fatalf("runcmd %v runs no written file", c.Runcmd)
-	return ""
-}
-
-func TestNewVMHasUbuntuWithOwnerKeysAndSudo(t *testing.T) {
+func TestNewVMGetsOwnerKeys(t *testing.T) {
 	h := Start(t)
 	h.SSH("new", "vm1")
 
-	c := h.cloudConfig("vm1")
+	s := h.VMs.Spec("vm1")
 
 	want := strings.TrimSpace(string(gossh.MarshalAuthorizedKey(h.OwnerKey.PublicKey())))
-	if len(c.Users) != 1 || c.Users[0].Name != "ubuntu" || c.Users[0].Sudo != "ALL=(ALL) NOPASSWD:ALL" ||
-		!slices.Equal(c.Users[0].SSHAuthorizedKeys, []string{want}) {
-		t.Errorf("users %+v", c.Users)
+	if !slices.Equal(s.AuthorizedKeys, []string{want}) {
+		t.Errorf("authorized keys %q, want %q", s.AuthorizedKeys, want)
 	}
-	if s := c.setupScript(t); s != "" {
-		t.Errorf("setup script %q without --setup-script", s)
+	if s.SetupScript != "" {
+		t.Errorf("setup script %q without --setup-script", s.SetupScript)
 	}
 }
 
@@ -203,7 +151,7 @@ func TestNewSetupScriptInline(t *testing.T) {
 	// The Lobby gets one command line and splits it like a shell, so the script is quoted.
 	h.SSH("new", "vm1", "--setup-script", "'"+script+"'")
 
-	if got := h.cloudConfig("vm1").setupScript(t); got != script {
+	if got := h.VMs.Spec("vm1").SetupScript; got != script {
 		t.Errorf("setup script %q, want %q", got, script)
 	}
 }
@@ -217,7 +165,7 @@ func TestNewSetupScriptFromStdin(t *testing.T) {
 	if r.Exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
 	}
-	if got := h.cloudConfig("vm1").setupScript(t); got != script {
+	if got := h.VMs.Spec("vm1").SetupScript; got != script {
 		t.Errorf("setup script %q, want %q", got, script)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
@@ -25,12 +26,15 @@ type Options struct {
 	Meshes    []mesh.Mesh
 	OwnerKeys []string // authorized_keys lines; they seed the store when it has no keys
 	HostKey   gossh.Signer
+	// VMKey is the key the Lobby logs in to each VM's sshd with, as ubuntu.
+	VMKey gossh.Signer
 }
 
 // Daemon is a running boxcrate.
 type Daemon struct {
 	lobby   *lobby.Server
 	devices []mesh.Device
+	vms     *vmDevices
 }
 
 // Start joins the Lobby's Mesh Device on every Mesh and serves the Lobby on its port 22.
@@ -45,7 +49,8 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		ok, err := o.Store.HasKey(context.Background(), gossh.FingerprintSHA256(k))
 		return err == nil && ok
 	}
-	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs})}
+	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}}
+	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms})}
 	for _, m := range o.Meshes {
 		dev, err := m.AddDevice(ctx, LobbyDevice)
 		if err != nil {
@@ -67,12 +72,23 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		}
 		go d.lobby.Serve(ln)
 	}
+	// Rejoin every VM's Mesh Devices. A VM that fails keeps running without its Private URLs.
+	stored, err := o.Store.VMs(ctx)
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	for _, v := range stored {
+		if err := vms.Add(ctx, v.Name); err != nil {
+			log.Printf("boxcrate: %s: Private URLs are down: %v", v.Name, err)
+		}
+	}
 	return d, nil
 }
 
 // Close stops the Lobby and its Mesh Devices, keeping their state for the next start.
 func (d *Daemon) Close() error {
-	err := d.lobby.Close()
+	err := errors.Join(d.lobby.Close(), d.vms.close())
 	for _, dev := range d.devices {
 		err = errors.Join(err, dev.Close())
 	}

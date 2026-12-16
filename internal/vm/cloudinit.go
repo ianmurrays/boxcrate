@@ -8,11 +8,13 @@ import (
 // SetupScriptPath is where a VM's setup script is written before cloud-init runs it.
 const SetupScriptPath = "/var/lib/boxcrate/setup-script"
 
-// UserData returns the cloud-init user-data every VM gets: the user ubuntu with passwordless sudo
-// and the Owner's keys (authorized_keys lines), and, when script is not empty, the setup script,
-// which cloud-init runs once, as root, at the VM's first boot.
-func UserData(ownerKeys []string, script string) string {
+// UserData returns the cloud-init user-data every VM gets: sshd, which the default image lacks;
+// the user ubuntu with passwordless sudo and keys (authorized_keys lines); and, when script is not
+// empty, the setup script, which cloud-init runs once, as root, at the VM's first boot.
+func UserData(keys []string, script string) string {
 	cfg := map[string]any{
+		"package_update": true,
+		"packages":       []string{"openssh-server"},
 		// Declared in full, because images other than Ubuntu's have a different default user.
 		"users": []map[string]any{{
 			"name":                "ubuntu",
@@ -20,7 +22,7 @@ func UserData(ownerKeys []string, script string) string {
 			"shell":               "/bin/bash",
 			"sudo":                "ALL=(ALL) NOPASSWD:ALL",
 			"lock_passwd":         true,
-			"ssh_authorized_keys": ownerKeys,
+			"ssh_authorized_keys": keys,
 		}},
 	}
 	if script != "" {

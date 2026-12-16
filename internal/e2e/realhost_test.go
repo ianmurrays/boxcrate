@@ -5,6 +5,21 @@
 //
 // Before running:
 //
+//  0. Prepare the Host with setup (ticket #16), as root, and check its plan by eye before each yes:
+//
+//     go build -o /tmp/boxcrate ./cmd/boxcrate && sudo install /tmp/boxcrate /usr/local/bin/boxcrate
+//     sudo boxcrate setup
+//
+//     It must refuse on a machine without /dev/kvm, pick a 10.x.y.0/24 that `ip route` and
+//     `docker network inspect` don't already use, and end with "The Host is set up". Then:
+//     - `sudo boxcrate setup` again prints "nothing to change"; TestRealHostSetup checks the same.
+//     - Setup enables the boxcrate unit. Once the config from step 1 exists, start it with
+//     `sudo systemctl start boxcrate` instead of running the daemon by hand in step 1.
+//     - Reboot the Host, start the daemon, and from a VM (`incus exec <vm> -- bash`): it has an
+//     address on incusbr0, `curl -sI https://example.com` works, and these all fail: the Host's
+//     sshd on the bridge address, `curl 172.17.0.1:3000` (a published Docker port), and ping to
+//     a second VM. `sudo iptables -S DOCKER-USER` shows the -i incusbr0 rule.
+//
 //  1. Build and start the daemon on the Host as root, with a hand-written config:
 //
 //     go build -o /tmp/boxcrate ./cmd/boxcrate
@@ -16,7 +31,8 @@
 //     sudo /tmp/boxcrate daemon -config /etc/boxcrate/config.json
 //
 //     The tailnet policy needs tag:boxcrate in tagOwners and a grant from your devices to
-//     tag:boxcrate on port 22. Wait for "Lobby is up".
+//     tag:boxcrate on ports 22, 443 and 3000-9999, and the tailnet needs MagicDNS and HTTPS
+//     certificates. Wait for "Lobby is up".
 //
 //  2. From a machine on the tailnet with your key in ssh-agent (the Host itself works too):
 //
@@ -27,6 +43,9 @@
 //     (sg incus-admin -c 'go test ...'). Set BOXCRATE_NO_INCUS=1 to skip those checks when running
 //     from another machine.
 //
+//     The VM steps need BOXCRATE_LOBBY to be a host name only (no user@), and scp and rsync on
+//     the PATH. Also check by hand once: `ssh -L 8080:localhost:8000 <vm>@boxcrate` reaches a
+//     server in the VM, `rsync -a dir <vm>@boxcrate:` works, and window resizing in `ssh <vm>@boxcrate`.
 //     The power steps write a file in the VM with the incus CLI, so they also need the Incus socket.
 //     The Host-reboot step restarts incus-startup.service with sudo -n, which stops and restarts
 //     every instance on the Host, like a reboot: it runs only with BOXCRATE_RESTART_INCUS=1.
@@ -43,6 +62,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +73,7 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
+	"github.com/ianmurrays/boxcrate/internal/setup"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
 )
@@ -141,6 +163,7 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	var privateURL string                             // from new
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
@@ -150,13 +173,48 @@ func TestRealHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got struct{ Name, State string }
+		var got struct {
+			Name, State string
+			PrivateURLs []struct{ Mesh, URL string } `json:"private_urls"`
+		}
 		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Name != name || got.State != vm.Running {
 			t.Fatalf("new --json: %+v, %v", got, err)
 		}
+		if len(got.PrivateURLs) == 0 || !strings.HasPrefix(got.PrivateURLs[0].URL, "https://"+name+".") {
+			t.Fatalf("new --json private_urls: %+v", got.PrivateURLs)
+		}
+		privateURL = got.PrivateURLs[0].URL
 		if incus != nil {
 			if st, err := incus.State(t.Context(), name); err != nil || st != vm.Running {
 				t.Fatalf("incus state %q, %v", st, err)
+			}
+		}
+	})
+
+	t.Run("private URL", func(t *testing.T) {
+		// A fresh VM serves nothing on port 8000, so the proxy's own 502 over a certificate the
+		// default trust store accepts shows trusted HTTPS, the Mesh Device and the proxy. The first
+		// request on a new device waits for Let's Encrypt.
+		// "connection refused" shows the proxy reached the VM's address; until the VM has one
+		// (about 20 s after new) the 502 says so instead, so retry for a while.
+		c := &http.Client{Timeout: 2 * time.Minute}
+		for _, u := range []string{privateURL, privateURL + ":3000"} {
+			var status int
+			var body string
+			for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+				resp, err := c.Get(u + "/")
+				if err != nil {
+					t.Fatalf("%s: %v", u, err)
+				}
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				status, body = resp.StatusCode, string(b)
+				if strings.Contains(body, "connection refused") {
+					break
+				}
+			}
+			if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+				t.Fatalf("%s: %d %q", u, status, body)
 			}
 		}
 	})
@@ -219,9 +277,63 @@ func TestRealHost(t *testing.T) {
 		if out, err := exec.Command("incus", "restart", name).CombinedOutput(); err != nil {
 			t.Fatalf("incus restart: %v\n%s", err, out)
 		}
-		incusExec(t, name, "sh", "-c", "cloud-init status --wait; true") // exit 2 means warnings // waits for the agent to be back
+		incusExec(t, name, "sh", "-c", "cloud-init status --wait; true") // also waits for the agent
 		if got := incusExec(t, name, "cat", "/root/setup-ran"); got != "ran\n" {
 			t.Fatalf("after a restart /root/setup-ran is %q, want one run", got)
+		}
+	})
+
+	t.Run("ssh into the vm", func(t *testing.T) {
+		dest := name + "@" + lobby()
+		run := func(name string, argv ...string) (string, string, error) {
+			var out, errb bytes.Buffer
+			cmd := exec.Command(name, argv...)
+			cmd.Stdout, cmd.Stderr = &out, &errb
+			err := cmd.Run()
+			t.Logf("%s %s: exit %v\nstdout: %s\nstderr: %s", name, strings.Join(argv, " "), err, out.String(), errb.String())
+			return out.String(), errb.String(), err
+		}
+		opts := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"}
+		// cloud-init installs sshd on first boot; give it a few minutes.
+		deadline := time.Now().Add(5 * time.Minute)
+		for {
+			if _, _, err := run("ssh", append(opts, dest, "true")...); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the vm's sshd never came up")
+			}
+			time.Sleep(10 * time.Second)
+		}
+
+		out, errOut, err := run("ssh", append(opts, dest, "echo out; echo err >&2; exit 3")...)
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 3 || out != "out\n" || !strings.Contains(errOut, "err") {
+			t.Errorf("command: %v", err)
+		}
+
+		// A shell with a PTY: ssh -tt allocates one even though stdin is not a terminal.
+		cmd := exec.Command("ssh", append(opts, "-tt", dest)...)
+		cmd.Stdin = strings.NewReader("tty; whoami; exit\n")
+		b, err := cmd.CombinedOutput()
+		t.Logf("shell: %v\n%s", err, b)
+		if err != nil || !strings.Contains(string(b), "/dev/pts/") || !strings.Contains(string(b), "ubuntu") {
+			t.Errorf("shell: %v", err)
+		}
+
+		dir := t.TempDir()
+		src, back := filepath.Join(dir, "up"), filepath.Join(dir, "down")
+		if err := os.WriteFile(src, []byte("boxcrate scp\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run("scp", append(opts, src, dest+":/tmp/up")...); err != nil {
+			t.Fatalf("scp up: %v", err)
+		}
+		if _, _, err := run("scp", append(opts, dest+":/tmp/up", back)...); err != nil {
+			t.Fatalf("scp down: %v", err)
+		}
+		if b, _ := os.ReadFile(back); string(b) != "boxcrate scp\n" {
+			t.Errorf("scp round trip: %q", b)
 		}
 	})
 
@@ -303,12 +415,39 @@ func TestRealHost(t *testing.T) {
 		if strings.Contains(out, name) {
 			t.Fatalf("%s still listed", name)
 		}
+		// Check by eye too: `tailscale status` no longer shows the VM's device.
+		if privateURL != "" {
+			if _, err := (&http.Client{Timeout: 10 * time.Second}).Get(privateURL + "/"); err == nil {
+				t.Errorf("%s still answers after rm", privateURL)
+			}
+		}
 		if incus != nil {
 			if _, err := incus.State(t.Context(), name); !errors.Is(err, vm.ErrNotFound) {
 				t.Fatalf("incus still has %s: %v", name, err)
 			}
 		}
 	})
+}
+
+// TestRealHostSetup checks that setup has nothing left to do on a Host it prepared. Run as root:
+// sudo go test -tags realhost -count=1 -v -run RealHostSetup ./internal/e2e
+func TestRealHostSetup(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to read UFW rules")
+	}
+	f, err := setup.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Binary = "/usr/local/bin/boxcrate" // the test binary is not the installed one
+	steps, notes, err := setup.Plan(f, setup.Options{PoolGiB: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("notes: %q", notes)
+	for _, s := range steps {
+		t.Errorf("setup would still: %s", s.Title)
+	}
 }
 
 // incusExec runs argv in the VM with the incus CLI, retrying until the VM's agent answers.

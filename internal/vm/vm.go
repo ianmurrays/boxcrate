@@ -4,6 +4,9 @@ package vm
 import (
 	"context"
 	"errors"
+	"net"
+
+	gossh "golang.org/x/crypto/ssh"
 )
 
 // ErrNotFound means the backend has no VM of that name.
@@ -23,8 +26,9 @@ type Spec struct {
 	Name               string
 	CPU                int // vCPUs
 	MemoryGiB, DiskGiB int
-	Image              string // "" is the backend's default image
-	UserData           string // cloud-init user-data, see UserData
+	Image              string   // "" is the backend's default image
+	AuthorizedKeys     []string // the Owner's keys, as authorized_keys lines, for the user ubuntu
+	SetupScript        string   // run once, as root, at first boot; "" for none
 }
 
 // Backend creates and manages VMs.
@@ -41,4 +45,9 @@ type Backend interface {
 	Restart(ctx context.Context, name string) error
 	// Delete stops and deletes the VM. A missing VM is not an error.
 	Delete(ctx context.Context, name string) error
+	// Dial opens a TCP connection to a port in the VM.
+	Dial(ctx context.Context, name string, port int) (net.Conn, error)
+	// SSH returns the host:port of a running VM's sshd and the sshd's host key, so the Lobby can
+	// pass `<vm>@boxcrate` sessions through as the user ubuntu.
+	SSH(ctx context.Context, name string) (addr string, hostKey gossh.PublicKey, err error)
 }
