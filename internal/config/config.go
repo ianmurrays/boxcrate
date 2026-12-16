@@ -19,13 +19,23 @@ const DefaultPath = "/etc/boxcrate/config.json"
 //	  "state_dir": "/var/lib/boxcrate",
 //	  "secrets_file": "/etc/boxcrate/secrets.json",
 //	  "owner_keys": ["ssh-ed25519 AAAA... me@laptop"],
-//	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"}
+//	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
+//	  "netbird": {"enabled": true, "management_url": "https://api.netbird.io"}
 //	}
 type Config struct {
 	StateDir    string    `json:"state_dir"`
 	SecretsFile string    `json:"secrets_file"`
 	OwnerKeys   []string  `json:"owner_keys"`
 	Tailscale   Tailscale `json:"tailscale"`
+	NetBird     NetBird   `json:"netbird"`
+}
+
+// NetBird needs the account setting peer_hostname_collision_rejected turned on, or every
+// device fails to join with a suffixed name.
+type NetBird struct {
+	Enabled bool `json:"enabled"`
+	// ManagementURL is the management server and REST API, without "/api".
+	ManagementURL string `json:"management_url"`
 }
 
 type Tailscale struct {
@@ -36,11 +46,16 @@ type Tailscale struct {
 // Secrets is the secrets file. It must not be readable by group or others.
 type Secrets struct {
 	TailscaleOAuthClientSecret string `json:"tailscale_oauth_client_secret"`
+	// NetBirdSetupKey is reusable and ephemeral, with auto-group boxcrate.
+	NetBirdSetupKey   string `json:"netbird_setup_key"`
+	NetBirdAdminToken string `json:"netbird_admin_token"`
+	// NetBirdPreSharedKey is the Owner's WireGuard pre-shared key; empty if they use none.
+	NetBirdPreSharedKey string `json:"netbird_pre_shared_key"`
 }
 
 // Load reads and checks the config file.
 func Load(path string) (*Config, error) {
-	c := &Config{StateDir: "/var/lib/boxcrate", SecretsFile: "/etc/boxcrate/secrets.json", Tailscale: Tailscale{Tag: "tag:boxcrate"}}
+	c := &Config{StateDir: "/var/lib/boxcrate", SecretsFile: "/etc/boxcrate/secrets.json", Tailscale: Tailscale{Tag: "tag:boxcrate"}, NetBird: NetBird{ManagementURL: "https://api.netbird.io"}}
 	if err := readJSON(path, c); err != nil {
 		return nil, err
 	}

@@ -1,6 +1,6 @@
 //go:build realhost
 
-// The real-Host check: the only test of the Incus and Tailscale adapters. Run it by hand on the
+// The real-Host check: the only test of the Incus, Tailscale and NetBird adapters. Run it by hand on the
 // Host (myhost). It creates and deletes one real Incus VM; later tickets add steps.
 //
 // Before running:
@@ -25,18 +25,35 @@
 //     go build -o /tmp/boxcrate ./cmd/boxcrate
 //     sudo install -d -m 700 /etc/boxcrate
 //     # /etc/boxcrate/config.json (see internal/config for every field):
-//     #   {"owner_keys": ["<your public key>"], "tailscale": {"enabled": true, "tag": "tag:boxcrate"}}
+//     #   {"owner_keys": ["<your public key>"], "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
+//     #    "netbird": {"enabled": true}}
 //     # /etc/boxcrate/secrets.json, mode 600:
-//     #   {"tailscale_oauth_client_secret": "tskey-client-..."}
+//     #   {"tailscale_oauth_client_secret": "tskey-client-...",
+//     #    "netbird_setup_key": "<reusable, ephemeral, auto-group boxcrate>",
+//     #    "netbird_admin_token": "nbp_...", "netbird_pre_shared_key": "<yours, or leave out>"}
 //     sudo /tmp/boxcrate daemon -config /etc/boxcrate/config.json
 //
 //     The tailnet policy needs tag:boxcrate in tagOwners and a grant from your devices to
 //     tag:boxcrate on ports 22, 443 and 3000-9999, and the tailnet needs MagicDNS and HTTPS
 //     certificates. Wait for "Lobby is up".
 //
+//     For NetBird (until setup does it, ticket #17): turn on the account setting
+//     peer_hostname_collision_rejected (Settings > Peers; it is account-wide: a duplicate
+//     hostname on any of your devices is then refused instead of suffixed), and a policy from
+//     your devices to the group boxcrate on ports 22 and 80. Without the setting every device
+//     fails to join with "NetBird named the device ...". Then also check by hand:
+//     - Degraded start: stop the daemon, put a wrong netbird_setup_key in secrets.json, start it;
+//     it logs "netbird: ...; its URLs are down", and `ssh boxcrate ls` shows netbird:down.
+//     With a wrong Tailscale secret as well, it refuses to start with "no Mesh works".
+//     - Enabling later: with a VM made while "netbird" was off, turn it on and restart; the VM
+//     gets an http://<vm>.netbird.cloud URL.
+//
 //  2. From a machine on the tailnet with your key in ssh-agent (the Host itself works too):
 //
 //     go test -tags realhost -count=1 -v -run RealHost ./internal/e2e
+//
+//     With NetBird enabled, set BOXCRATE_NETBIRD=1 to check both Meshes at once; the NetBird steps
+//     reach the Lobby at BOXCRATE_NETBIRD_LOBBY (default boxcrate.netbird.cloud).
 //
 //     BOXCRATE_LOBBY overrides the SSH destination (default "boxcrate"). The test also needs the
 //     Incus socket to check the VM exists: run it as root or in group incus-admin
@@ -163,7 +180,7 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
-	var privateURL string                             // from new
+	var privateURL, netbirdURL string                 // from new
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
@@ -182,6 +199,11 @@ func TestRealHost(t *testing.T) {
 			t.Fatalf("new --json private_urls: %+v", got.PrivateURLs)
 		}
 		privateURL = got.PrivateURLs[0].URL
+		for _, u := range got.PrivateURLs {
+			if u.Mesh == "netbird" {
+				netbirdURL = u.URL
+			}
+		}
 		if incus != nil {
 			if st, err := incus.State(t.Context(), name); err != nil || st != vm.Running {
 				t.Fatalf("incus state %q, %v", st, err)
@@ -214,6 +236,44 @@ func TestRealHost(t *testing.T) {
 			if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
 				t.Fatalf("%s: %d %q", u, status, body)
 			}
+		}
+	})
+
+	t.Run("netbird", func(t *testing.T) {
+		if os.Getenv("BOXCRATE_NETBIRD") == "" {
+			t.Skip("set BOXCRATE_NETBIRD=1 when NetBird is enabled too")
+		}
+		if !strings.HasPrefix(netbirdURL, "http://"+name+".") {
+			t.Fatalf("netbird Private URL %q, want http://%s.<domain>", netbirdURL, name)
+		}
+		// The Lobby over NetBird, by its NetBird name: `ssh boxcrate` may resolve to Tailscale.
+		nbLobby := os.Getenv("BOXCRATE_NETBIRD_LOBBY")
+		if nbLobby == "" {
+			nbLobby = "boxcrate.netbird.cloud"
+		}
+		t.Setenv("BOXCRATE_LOBBY", nbLobby)
+		if out, _, err := realSSH(t, nil, "ls", "--json"); err != nil || !strings.Contains(out, name) {
+			t.Fatalf("ls over NetBird: %v", err)
+		}
+		// As for the Tailscale URL: the proxy's 502 with "connection refused" shows the plain-HTTP
+		// NetBird device reached the VM. A WireGuard pre-shared key mismatch shows as a timeout.
+		c := &http.Client{Timeout: 30 * time.Second}
+		var status int
+		var body string
+		for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
+			resp, err := c.Get(netbirdURL + "/")
+			if err != nil {
+				t.Fatalf("%s: %v (a timeout here often means a pre-shared key mismatch)", netbirdURL, err)
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			status, body = resp.StatusCode, string(b)
+			if strings.Contains(body, "connection refused") {
+				break
+			}
+		}
+		if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+			t.Fatalf("%s: %d %q", netbirdURL, status, body)
 		}
 	})
 
@@ -366,10 +426,14 @@ func TestRealHost(t *testing.T) {
 		if strings.Contains(out, name) {
 			t.Fatalf("%s still listed", name)
 		}
-		// Check by eye too: `tailscale status` no longer shows the VM's device.
-		if privateURL != "" {
-			if _, err := (&http.Client{Timeout: 10 * time.Second}).Get(privateURL + "/"); err == nil {
-				t.Errorf("%s still answers after rm", privateURL)
+		// Check by eye too: `tailscale status` and the NetBird dashboard's Peers page no longer show
+		// the VM's device.
+		for _, u := range []string{privateURL, netbirdURL} {
+			if u == "" {
+				continue
+			}
+			if _, err := (&http.Client{Timeout: 10 * time.Second}).Get(u + "/"); err == nil {
+				t.Errorf("%s still answers after rm", u)
 			}
 		}
 		if incus != nil {
