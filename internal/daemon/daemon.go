@@ -49,7 +49,11 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		}
 		return false
 	}
-	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs})}
+	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{
+		Store:     o.Store,
+		VMs:       o.VMs,
+		OwnerKeys: func() []gossh.PublicKey { return o.OwnerKeys },
+	})}
 	for _, m := range o.Meshes {
 		dev, err := m.AddDevice(ctx, LobbyDevice)
 		if err != nil {

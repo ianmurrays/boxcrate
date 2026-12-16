@@ -7,6 +7,8 @@ import (
 	"io"
 	"sort"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -41,6 +43,8 @@ func sortedCommands() []Command {
 type Deps struct {
 	Store *store.Store
 	VMs   vm.Backend
+	// OwnerKeys returns the Owner's keys, which every new VM's user ubuntu accepts.
+	OwnerKeys func() []gossh.PublicKey
 }
 
 // Call is one run of a command.
@@ -49,6 +53,7 @@ type Call struct {
 	Ctx  context.Context
 	Args []string // positional arguments; --json is already removed
 	JSON bool     // --json was given
+	In   io.Reader
 	Out  io.Writer
 	Err  io.Writer
 }

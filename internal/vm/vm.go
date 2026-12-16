@@ -15,9 +15,16 @@ const (
 	Stopped = "stopped"
 )
 
-// Spec describes a VM to create. Later options (size, image, setup script) are added as fields.
+// ErrUnknownImage means the backend has no VM image of that name.
+var ErrUnknownImage = errors.New("unknown image")
+
+// Spec describes a VM to create.
 type Spec struct {
-	Name string
+	Name               string
+	CPU                int // vCPUs
+	MemoryGiB, DiskGiB int
+	Image              string // "" is the backend's default image
+	UserData           string // cloud-init user-data, see UserData
 }
 
 // Backend creates and manages VMs.
