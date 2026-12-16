@@ -467,6 +467,52 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	t.Run("cp", func(t *testing.T) {
+		if incus == nil {
+			t.Skip("needs the Incus socket")
+		}
+		cp := name + "-cp"
+		t.Cleanup(func() { realSSH(t, nil, "rm", cp) })
+		bootID := func(vm string) string {
+			return strings.TrimSpace(incusExec(t, vm, "cat", "/proc/sys/kernel/random/boot_id"))
+		}
+		before := bootID(name)
+		start := time.Now()
+		out, _, err := realSSH(t, nil, "cp", name, cp, "--json")
+		t.Logf("cp took %s (the spike's storage copy took 0.11 s)", time.Since(start))
+		var got struct{ Name, State string }
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.Name != cp || got.State != vm.Running {
+			t.Fatalf("cp --json: %q, %v", out, err)
+		}
+		if after := bootID(name); after != before {
+			t.Errorf("cp restarted the source: boot_id %s, was %s", after, before)
+		}
+		// cloud-init resets the copy's identity at its first boot; wait for it to finish.
+		incusExec(t, cp, "sh", "-c", "cloud-init status --wait; true") // exits 2 on warnings
+		// The setup script must not run again on the copy (check by eye with a --setup-script source):
+		// `incus exec <copy> -- cloud-init query userdata` shows only the bootcmd.
+		identity := func(vm string) (ip, machineID, hostKey string) {
+			ip = strings.Fields(incusExec(t, vm, "hostname", "-I") + " -")[0]
+			return ip, incusExec(t, vm, "cat", "/etc/machine-id"), incusExec(t, vm, "cat", "/etc/ssh/ssh_host_ed25519_key.pub")
+		}
+		sIP, sMID, sKey := identity(name)
+		cIP, cMID, cKey := identity(cp)
+		t.Logf("source %s, copy %s", sIP, cIP)
+		if cIP == "-" || cIP == sIP {
+			t.Errorf("IP address: source %q, copy %q", sIP, cIP)
+		}
+		if cMID == sMID {
+			t.Errorf("same machine-id %q", cMID)
+		}
+		if cKey == sKey {
+			t.Errorf("same SSH host key %q", cKey)
+		}
+		// The Lobby reads the copy's new host key through the agent, so passthrough works.
+		if _, _, err := realSSH(t, []string{"-l", cp}, "true"); err != nil {
+			t.Errorf("ssh %s@lobby: %v", cp, err)
+		}
+	})
+
 	t.Run("rm", func(t *testing.T) {
 		if _, _, err := realSSH(t, nil, "rm", name); err != nil {
 			t.Fatal(err)
