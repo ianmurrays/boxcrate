@@ -32,7 +32,7 @@ type NetBirdAPI interface {
 
 // MeshDeps are the Meshes' APIs setup talks to.
 type MeshDeps struct {
-	NetBird        func(managementURL, adminToken string) NetBirdAPI
+	NetBird func(managementURL, adminToken string) NetBirdAPI
 }
 
 // Prompt asks the Owner questions, one line per answer.
