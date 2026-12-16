@@ -28,8 +28,8 @@ type vmDevices struct {
 	proxyDomain string
 
 	mu          sync.Mutex
-	running     map[string][]vmDevice // by VM name
-	withService map[string]bool       // VMs whose NetBird proxy service targets their device
+	running     map[string][]vmDevice  // by VM name
+	withService map[string]bool        // VMs whose NetBird proxy service targets their device
 	locks       map[string]*sync.Mutex // by VM name; see Lock
 }
 

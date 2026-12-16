@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/ianmurrays/boxcrate/internal/config"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
-	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
 )
 
@@ -73,7 +73,7 @@ func (d *vmDevices) ensureService(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	open := public && d.pub != nil && d.pub.p.Name() == publish.NetBirdName
+	open := public && d.pub != nil && d.pub.p.Name() == config.PublisherNetBird
 	want := mesh.ProxyService{Name: name, Domain: name + "." + d.proxyDomain, PeerID: peer, Port: serviceTargetPort, SSO: !open}
 	id, err := d.store.NetBirdService(ctx, name)
 	if err != nil {

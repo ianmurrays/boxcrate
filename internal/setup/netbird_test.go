@@ -68,14 +68,14 @@ func TestNetBirdCreatesTheGroupAndAReusableEphemeralSetupKey(t *testing.T) {
 	nb := NewNetBird(f.serve(t), "nbp_admin")
 	ctx := t.Context()
 
-	if id, err := nb.GroupID(ctx, Group); err != nil || id != "" {
+	if id, err := nb.GroupID(ctx, NetBirdGroup); err != nil || id != "" {
 		t.Fatalf("before: %q, %v", id, err)
 	}
-	id, err := nb.CreateGroup(ctx, Group)
-	if err != nil || id != "g-boxcrate" || f.groups[Group] != id {
+	id, err := nb.CreateGroup(ctx, NetBirdGroup)
+	if err != nil || id != "g-boxcrate" || f.groups[NetBirdGroup] != id {
 		t.Fatalf("create: %q, %v, %v", id, err, f.groups)
 	}
-	if again, err := nb.GroupID(ctx, Group); err != nil || again != id {
+	if again, err := nb.GroupID(ctx, NetBirdGroup); err != nil || again != id {
 		t.Fatalf("after: %q, %v", again, err)
 	}
 

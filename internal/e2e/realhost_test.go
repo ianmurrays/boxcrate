@@ -779,15 +779,15 @@ func TestRealHostSetup(t *testing.T) {
 	// auto-group boxcrate, and the Peers page shows VM devices in the group boxcrate.
 	if c.NetBird.Enabled {
 		nb := setup.NewNetBird(c.NetBird.ManagementURL, sec.NetBirdAdminToken)
-		group, err := nb.GroupID(t.Context(), setup.Group)
+		group, err := nb.GroupID(t.Context(), setup.NetBirdGroup)
 		if err != nil || group == "" {
-			t.Fatalf("NetBird group %s: %q, %v", setup.Group, group, err)
+			t.Fatalf("NetBird group %s: %q, %v", setup.NetBirdGroup, group, err)
 		}
 		if on, err := nb.RejectsNameCollisions(t.Context()); err != nil || !on {
 			t.Errorf("peer_hostname_collision_rejected: %v, %v; new fails on NetBird without it", on, err)
 		}
 		if p, err := nb.PolicyReaching(t.Context(), group); err != nil || p == "" {
-			t.Errorf("no NetBird policy reaches %s: %v", setup.Group, err)
+			t.Errorf("no NetBird policy reaches %s: %v", setup.NetBirdGroup, err)
 		}
 	}
 }

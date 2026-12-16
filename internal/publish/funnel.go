@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/ianmurrays/boxcrate/internal/config"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 )
 
@@ -27,7 +28,7 @@ type Funnel struct {
 
 func NewFunnel() *Funnel { return &Funnel{open: map[string]*funnelServer{}} }
 
-func (*Funnel) Name() string { return "tailscale-funnel" }
+func (*Funnel) Name() string { return config.PublisherFunnel }
 
 func (f *Funnel) Publish(ctx context.Context, vm string, devices map[string]mesh.Device, h http.Handler) (string, error) {
 	dev, ok := devices["tailscale"]

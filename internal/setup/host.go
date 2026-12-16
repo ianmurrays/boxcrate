@@ -120,7 +120,7 @@ func Gather() (Facts, error) {
 // Current reads the config and secrets a previous setup wrote, or returns empty ones with the
 // default secrets path.
 func Current() (config.Config, config.Secrets, error) {
-	cfg := config.Config{SecretsFile: "/etc/boxcrate/secrets.json"}
+	cfg := config.Config{SecretsFile: config.DefaultSecretsFile}
 	var sec config.Secrets
 	if err := readJSON(config.DefaultPath, &cfg); err != nil {
 		return cfg, sec, err

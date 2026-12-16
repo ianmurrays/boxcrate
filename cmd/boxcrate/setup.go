@@ -59,14 +59,14 @@ func runSetup(args []string) (err error) {
 	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
 		p.ReadSecret = func() (string, error) { b, err := term.ReadPassword(fd); return string(b), err }
 	}
-	deps := setup.MeshDeps{AuthorizedKeys: keys, NetBird: func(url, token string) setup.NetBirdAPI { return setup.NewNetBird(url, token) }}
+	deps := setup.MeshDeps{NetBird: func(url, token string) setup.NetBirdAPI { return setup.NewNetBird(url, token) }}
 	// A setup key exists only in what NetBird returned at creation: say so if it isn't saved.
 	defer func() {
 		if _, saved, _ := setup.Current(); err != nil && sec.NetBirdSetupKey != oldKey && saved.NetBirdSetupKey != sec.NetBirdSetupKey {
 			fmt.Println("The NetBird setup key boxcrate created was not saved: delete it in the NetBird dashboard under Setup Keys.")
 		}
 	}()
-	if cfg, sec, err = setup.Configure(context.Background(), p, deps, cfg, sec); err != nil {
+	if cfg, sec, err = setup.Configure(context.Background(), p, deps, keys, cfg, sec); err != nil {
 		return err
 	}
 

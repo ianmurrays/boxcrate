@@ -13,6 +13,21 @@ import (
 // DefaultPath is where the daemon looks for its config.
 const DefaultPath = "/etc/boxcrate/config.json"
 
+// The defaults of the config's fields, used by Load and by setup.
+const (
+	DefaultStateDir             = "/var/lib/boxcrate"
+	DefaultSecretsFile          = "/etc/boxcrate/secrets.json"
+	DefaultTailscaleTag         = "tag:boxcrate"
+	DefaultNetBirdManagementURL = "https://api.netbird.io" // NetBird Cloud
+)
+
+// The Publishers, as the config's publisher field names them. An install has at most one.
+const (
+	PublisherNone    = ""
+	PublisherFunnel  = "tailscale-funnel"
+	PublisherNetBird = "netbird"
+)
+
 // Config is the daemon's config file. Example:
 //
 //	{
@@ -63,7 +78,7 @@ type Secrets struct {
 
 // Load reads and checks the config file.
 func Load(path string) (*Config, error) {
-	c := &Config{StateDir: "/var/lib/boxcrate", SecretsFile: "/etc/boxcrate/secrets.json", Tailscale: Tailscale{Tag: "tag:boxcrate"}, NetBird: NetBird{ManagementURL: "https://api.netbird.io"}}
+	c := &Config{StateDir: DefaultStateDir, SecretsFile: DefaultSecretsFile, Tailscale: Tailscale{Tag: DefaultTailscaleTag}, NetBird: NetBird{ManagementURL: DefaultNetBirdManagementURL}}
 	if err := readJSON(path, c); err != nil {
 		return nil, err
 	}
@@ -71,12 +86,12 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	switch c.Publisher {
-	case "":
-	case "tailscale-funnel":
+	case PublisherNone:
+	case PublisherFunnel:
 		if !c.Tailscale.Enabled {
 			return nil, errors.New("config: publisher tailscale-funnel needs tailscale enabled")
 		}
-	case "netbird":
+	case PublisherNetBird:
 		if !c.NetBird.Enabled || c.NetBird.ProxyDomain == "" {
 			return nil, errors.New("config: publisher netbird needs netbird enabled with a proxy_domain")
 		}

@@ -82,9 +82,9 @@ func runDaemon(args []string) error {
 	}
 	var pub publish.Publisher
 	switch cfg.Publisher {
-	case "tailscale-funnel":
+	case config.PublisherFunnel:
 		pub = publish.NewFunnel()
-	case publish.NetBirdName:
+	case config.PublisherNetBird:
 		pub = publish.NewNetBird(proxy, st.NetBirdService)
 	}
 

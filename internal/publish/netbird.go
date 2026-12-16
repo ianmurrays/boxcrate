@@ -5,11 +5,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/ianmurrays/boxcrate/internal/config"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 )
-
-// NetBirdName is the NetBird Publisher's Name.
-const NetBirdName = "netbird"
 
 // NetBird publishes a VM by turning off the NetBird SSO on its NetBird proxy service, so the
 // Public URL is the VM's NetBird HTTPS URL.
@@ -24,7 +22,7 @@ func NewNetBird(services mesh.ProxyServices, serviceID func(ctx context.Context,
 	return &NetBird{services: services, serviceID: serviceID}
 }
 
-func (*NetBird) Name() string { return NetBirdName }
+func (*NetBird) Name() string { return config.PublisherNetBird }
 
 func (n *NetBird) Publish(ctx context.Context, vm string, _ map[string]mesh.Device, _ http.Handler) (string, error) {
 	s, err := n.service(ctx, vm)

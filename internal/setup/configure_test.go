@@ -54,7 +54,6 @@ func configure(t *testing.T, nb *fakeNetBird, cfg config.Config, sec config.Secr
 	var out bytes.Buffer
 	p := &Prompt{In: bufio.NewReader(strings.NewReader(strings.Join(answers, "\n") + "\n")), Out: &out}
 	d := MeshDeps{
-		AuthorizedKeys: "# my keys\n" + ownerKey + "\n\nnot a key\n",
 		NetBird: func(url, token string) NetBirdAPI {
 			if url != "https://api.netbird.io" || token != "nbp_admin" {
 				t.Errorf("NetBird API for %q, %q", url, token)
@@ -62,7 +61,7 @@ func configure(t *testing.T, nb *fakeNetBird, cfg config.Config, sec config.Secr
 			return nb
 		},
 	}
-	cfg, sec, err := Configure(context.Background(), p, d, cfg, sec)
+	cfg, sec, err := Configure(context.Background(), p, d, "# my keys\n"+ownerKey+"\n\nnot a key\n", cfg, sec)
 	return cfg, sec, out.String(), err
 }
 
@@ -172,8 +171,8 @@ func TestConfigureNeedsAMeshAndAKey(t *testing.T) {
 	nb := &fakeNetBird{}
 	var out bytes.Buffer
 	p := &Prompt{In: bufio.NewReader(strings.NewReader("n\ny\n\nnbp_admin\ny\ny\ny\n\n\n\n")), Out: &out}
-	d := MeshDeps{AuthorizedKeys: "# nothing\n", NetBird: func(string, string) NetBirdAPI { return nb }}
-	if _, _, err := Configure(context.Background(), p, d, config.Config{}, config.Secrets{}); err == nil || !strings.Contains(err.Error(), "authorized_keys") || nb.calls != nil {
+	d := MeshDeps{NetBird: func(string, string) NetBirdAPI { return nb }}
+	if _, _, err := Configure(context.Background(), p, d, "# nothing\n", config.Config{}, config.Secrets{}); err == nil || !strings.Contains(err.Error(), "authorized_keys") || nb.calls != nil {
 		t.Errorf("no keys: %v, NetBird calls %q", err, nb.calls)
 	}
 }

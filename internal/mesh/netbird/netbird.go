@@ -26,15 +26,12 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 )
 
-// DefaultManagementURL is NetBird Cloud's management server and API.
-const DefaultManagementURL = "https://api.netbird.io"
-
 // Mesh joins embedded NetBird clients with a reusable, ephemeral setup key.
 type Mesh struct {
 	// StateDir holds one config file per device. It persists so a restart logs in as the same
 	// peer, with the same WireGuard key, instead of colliding with its own previous peer.
 	StateDir string
-	// ManagementURL is the management server and REST API, such as DefaultManagementURL.
+	// ManagementURL is the management server and REST API, such as config.DefaultNetBirdManagementURL.
 	ManagementURL string
 	// SetupKey is reusable and ephemeral, with auto-group boxcrate.
 	SetupKey string

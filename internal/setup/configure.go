@@ -13,8 +13,8 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/config"
 )
 
-// Group is the NetBird group every Mesh Device of boxcrate joins.
-const Group = "boxcrate"
+// NetBirdGroup is the NetBird group every Mesh Device of boxcrate joins.
+const NetBirdGroup = "boxcrate"
 
 // NetBirdAPI is the part of the NetBird REST API setup uses.
 type NetBirdAPI interface {
@@ -30,8 +30,8 @@ type NetBirdAPI interface {
 	PolicyReaching(ctx context.Context, groupID string) (string, error)
 }
 
+// MeshDeps are the Meshes' APIs setup talks to.
 type MeshDeps struct {
-	AuthorizedKeys string // the installing user's ~/.ssh/authorized_keys
 	NetBird        func(managementURL, adminToken string) NetBirdAPI
 }
 
@@ -105,16 +105,16 @@ func (p *Prompt) warn(format string, args ...any) {
 // Configure asks for the Meshes, the Publisher and the Owner's keys, sets up NetBird through its
 // API with the Owner's consent, and returns the config and secrets to write. The current cfg and
 // sec are the defaults, so a second run keeps every credential the Owner doesn't replace.
-func Configure(ctx context.Context, p *Prompt, d MeshDeps, cfg config.Config, sec config.Secrets) (config.Config, config.Secrets, error) {
+func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile string, cfg config.Config, sec config.Secrets) (config.Config, config.Secrets, error) {
 	// The config file is written whole, so an empty field would override the daemon's default.
 	if cfg.StateDir == "" {
-		cfg.StateDir = "/var/lib/boxcrate"
+		cfg.StateDir = config.DefaultStateDir
 	}
 	if cfg.SecretsFile == "" {
-		cfg.SecretsFile = "/etc/boxcrate/secrets.json"
+		cfg.SecretsFile = config.DefaultSecretsFile
 	}
 	if len(cfg.OwnerKeys) == 0 {
-		cfg.OwnerKeys = authorizedKeys(d.AuthorizedKeys)
+		cfg.OwnerKeys = authorizedKeys(authorizedKeysFile)
 		if len(cfg.OwnerKeys) == 0 {
 			return cfg, sec, errors.New("no SSH keys in your ~/.ssh/authorized_keys: add the key you will use for the Lobby and run setup again")
 		}
@@ -125,7 +125,7 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, cfg config.Config, se
 	cfg.Tailscale.Enabled = p.Yes("Use Tailscale?", cfg.Tailscale.Enabled)
 	if cfg.Tailscale.Enabled {
 		if cfg.Tailscale.Tag == "" {
-			cfg.Tailscale.Tag = "tag:boxcrate"
+			cfg.Tailscale.Tag = config.DefaultTailscaleTag
 		}
 		fmt.Fprintf(p.Out, "boxcrate needs a Tailscale OAuth client with write access to auth keys for %s.\n", cfg.Tailscale.Tag)
 		if sec.TailscaleOAuthClientSecret, err = p.Secret("Tailscale OAuth client secret (tskey-client-...)", sec.TailscaleOAuthClientSecret); err != nil {
@@ -146,32 +146,37 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, cfg config.Config, se
 		return cfg, sec, errors.New("boxcrate needs at least one Mesh: Tailscale, NetBird or both")
 	}
 
-	choices := []string{"none"}
+	// "none" is what the Owner types for config.PublisherNone, which is empty.
+	const none = "none"
+	choices := []string{none}
 	if cfg.Tailscale.Enabled {
-		choices = append(choices, "tailscale-funnel")
+		choices = append(choices, config.PublisherFunnel)
 	}
 	if cfg.NetBird.Enabled && cfg.NetBird.ProxyDomain != "" {
-		choices = append(choices, "netbird")
+		choices = append(choices, config.PublisherNetBird)
 	}
 	def := cfg.Publisher
-	if def == "" {
-		def = "none"
+	if def == config.PublisherNone {
+		def = none
 	}
 	pub := p.Ask("Publisher, which gives VMs their Public URLs ("+strings.Join(choices, ", ")+")", def)
 	if !contains(choices, pub) {
 		return cfg, sec, fmt.Errorf("publisher %q: choose one of %s", pub, strings.Join(choices, ", "))
 	}
-	cfg.Publisher = strings.TrimPrefix(pub, "none")
+	cfg.Publisher = pub
+	if pub == none {
+		cfg.Publisher = config.PublisherNone
+	}
 
 	if cfg.Tailscale.Enabled {
-		printTailscalePolicy(p.Out, cfg.Tailscale.Tag, cfg.Publisher == "tailscale-funnel")
+		printTailscalePolicy(p.Out, cfg.Tailscale.Tag, cfg.Publisher == config.PublisherFunnel)
 	}
 	return cfg, sec, nil
 }
 
 func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec *config.Secrets) error {
 	if cfg.NetBird.ManagementURL == "" {
-		cfg.NetBird.ManagementURL = "https://api.netbird.io"
+		cfg.NetBird.ManagementURL = config.DefaultNetBirdManagementURL
 	}
 	cfg.NetBird.ManagementURL = p.Ask("NetBird management URL", cfg.NetBird.ManagementURL)
 	var err error
@@ -183,22 +188,22 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 	}
 	nb := d.NetBird(cfg.NetBird.ManagementURL, sec.NetBirdAdminToken)
 
-	group, err := nb.GroupID(ctx, Group)
+	group, err := nb.GroupID(ctx, NetBirdGroup)
 	if err != nil {
-		return fmt.Errorf("NetBird group %s: %w", Group, err)
+		return fmt.Errorf("NetBird group %s: %w", NetBirdGroup, err)
 	}
 	if group == "" {
-		fmt.Fprintf(p.Out, "\nNetBird has no group %s. Every Mesh Device of boxcrate joins it.\n  POST /api/groups {\"name\": %q}\n", Group, Group)
+		fmt.Fprintf(p.Out, "\nNetBird has no group %s. Every Mesh Device of boxcrate joins it.\n  POST /api/groups {\"name\": %q}\n", NetBirdGroup, NetBirdGroup)
 		if !p.Yes("Create it?", false) {
-			return errors.New("stopped: NetBird needs the group " + Group)
+			return errors.New("stopped: NetBird needs the group " + NetBirdGroup)
 		}
-		if group, err = nb.CreateGroup(ctx, Group); err != nil {
-			return fmt.Errorf("create NetBird group %s: %w", Group, err)
+		if group, err = nb.CreateGroup(ctx, NetBirdGroup); err != nil {
+			return fmt.Errorf("create NetBird group %s: %w", NetBirdGroup, err)
 		}
 	}
 
 	if sec.NetBirdSetupKey == "" {
-		fmt.Fprintf(p.Out, "\nboxcrate needs its own setup key: reusable, ephemeral (devices of removed VMs disappear), never expiring, with auto-group %s.\n  POST /api/setup-keys {\"name\": \"boxcrate\", \"type\": \"reusable\", \"ephemeral\": true, \"expires_in\": 0, \"usage_limit\": 0, \"auto_groups\": [%q]}\n", Group, group)
+		fmt.Fprintf(p.Out, "\nboxcrate needs its own setup key: reusable, ephemeral (devices of removed VMs disappear), never expiring, with auto-group %s.\n  POST /api/setup-keys {\"name\": \"boxcrate\", \"type\": \"reusable\", \"ephemeral\": true, \"expires_in\": 0, \"usage_limit\": 0, \"auto_groups\": [%q]}\n", NetBirdGroup, group)
 		if !p.Yes("Create it?", false) {
 			return errors.New("stopped: NetBird needs a setup key")
 		}
@@ -230,14 +235,14 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 		return fmt.Errorf("NetBird policies: %w", err)
 	}
 	if policy == "" {
-		p.warn("No NetBird policy lets anyone reach the group %s, so your devices can't reach VMs over NetBird. Add one, for example:", Group)
+		p.warn("No NetBird policy lets anyone reach the group %s, so your devices can't reach VMs over NetBird. Add one, for example:", NetBirdGroup)
 		fmt.Fprintf(p.Out, `  POST /api/policies
   {"name": "owner-to-boxcrate", "enabled": true, "rules": [{"name": "owner-to-boxcrate", "enabled": true,
     "action": "accept", "bidirectional": false, "protocol": "tcp", "ports": ["22", "80"],
     "sources": ["<your devices' group id>"], "destinations": [%q]}]}
 `, group)
 	} else {
-		fmt.Fprintf(p.Out, "NetBird policy %q lets devices reach the group %s.\n", policy, Group)
+		fmt.Fprintf(p.Out, "NetBird policy %q lets devices reach the group %s.\n", policy, NetBirdGroup)
 	}
 
 	if sec.NetBirdPreSharedKey, err = p.Secret("NetBird pre-shared key, if your account uses one (Enter for none)", sec.NetBirdPreSharedKey); err != nil {
