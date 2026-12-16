@@ -45,6 +45,8 @@ type Deps struct {
 	VMs     vm.Backend
 	VMKey   gossh.Signer // logs in to VMs for `<vm>@boxcrate`
 	Devices Devices
+	// Publisher gives VMs their Public URL; nil when the install has none.
+	Publisher Publisher
 }
 
 // Call is one run of a command.

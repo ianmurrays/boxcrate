@@ -9,7 +9,7 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/store"
 )
 
-var shareCmd = Command{Name: "share", Args: "port <vm> <port> | show <vm>", Summary: "set or show what a VM's URLs serve"}
+var shareCmd = Command{Name: "share", Args: "port <vm> <port> | show <vm> | set-public <vm> | set-private <vm>", Summary: "set or show what a VM's URLs serve, and who can reach them"}
 
 // shareCommands are the subcommands of share, each with its number of arguments.
 // Later subcommands, such as set-public, add themselves from init in their own file.
@@ -64,7 +64,10 @@ func runShareShow(c *Call) error {
 		return err
 	}
 	return c.Print(v, func(w io.Writer) {
-		fmt.Fprintf(w, "%s proxies to port %d\n", v.Name, v.Port)
+		fmt.Fprintf(w, "%s proxies to port %d and is %s\n", v.Name, v.Port, v.Visibility)
+		if v.PublicURL != "" {
+			fmt.Fprintf(w, "public\t%s\n", v.PublicURL)
+		}
 		for _, u := range v.PrivateURLs {
 			fmt.Fprintf(w, "%s\t%s\n", u.Mesh, u.URL)
 			fmt.Fprintf(w, "%s\t%s:<3000-9999>\n", u.Mesh, u.URL)

@@ -19,13 +19,17 @@ const DefaultPath = "/etc/boxcrate/config.json"
 //	  "state_dir": "/var/lib/boxcrate",
 //	  "secrets_file": "/etc/boxcrate/secrets.json",
 //	  "owner_keys": ["ssh-ed25519 AAAA... me@laptop"],
-//	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"}
+//	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
+//	  "publisher": "tailscale-funnel"
 //	}
+//
+// publisher is "" (no Publisher: no VM can be public) or "tailscale-funnel".
 type Config struct {
 	StateDir    string    `json:"state_dir"`
 	SecretsFile string    `json:"secrets_file"`
 	OwnerKeys   []string  `json:"owner_keys"`
 	Tailscale   Tailscale `json:"tailscale"`
+	Publisher   string    `json:"publisher"`
 }
 
 type Tailscale struct {
@@ -46,6 +50,15 @@ func Load(path string) (*Config, error) {
 	}
 	if _, err := c.ParseOwnerKeys(); err != nil {
 		return nil, err
+	}
+	switch c.Publisher {
+	case "":
+	case "tailscale-funnel":
+		if !c.Tailscale.Enabled {
+			return nil, errors.New("config: publisher tailscale-funnel needs tailscale enabled")
+		}
+	default:
+		return nil, fmt.Errorf("config: unknown publisher %q; use \"tailscale-funnel\" or leave it out", c.Publisher)
 	}
 	return c, nil
 }

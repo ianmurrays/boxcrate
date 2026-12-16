@@ -81,6 +81,7 @@ type Device struct {
 	name      string
 	listeners map[string]net.Listener // guarded by m.mu
 	https     *mesh.ConnListener      // guarded by m.mu
+	funnel    *mesh.ConnListener      // guarded by m.mu; see funnel.go
 }
 
 func (d *Device) Name() string { return d.name }
@@ -106,6 +107,9 @@ func (d *Device) Close() error {
 	}
 	if d.https != nil {
 		d.https.Close()
+	}
+	if d.funnel != nil {
+		d.funnel.Close()
 	}
 	delete(d.m.devices, d.name)
 	return nil

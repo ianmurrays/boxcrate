@@ -13,6 +13,8 @@ type vmView struct {
 	State       string       `json:"state"`
 	Port        int          `json:"port"` // the port the Private URLs proxy to
 	PrivateURLs []PrivateURL `json:"private_urls"`
+	Visibility  string       `json:"visibility"`           // "private" or "public"
+	PublicURL   string       `json:"public_url,omitempty"` // empty when private, or when publishing failed
 }
 
 // viewVM reads a VM's current state from the backend.
@@ -27,5 +29,14 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 	if err != nil {
 		return vmView{}, err
 	}
-	return vmView{Name: name, State: st, Port: port, PrivateURLs: c.Devices.URLs(name)}, nil
+	v := vmView{Name: name, State: st, Port: port, PrivateURLs: c.Devices.URLs(name), Visibility: "private"}
+	if public, err := c.Store.Public(ctx, name); err != nil {
+		return vmView{}, err
+	} else if public {
+		v.Visibility = "public"
+		if c.Publisher != nil {
+			v.PublicURL = c.Publisher.PublicURL(name)
+		}
+	}
+	return v, nil
 }

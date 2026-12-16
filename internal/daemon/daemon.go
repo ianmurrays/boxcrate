@@ -12,6 +12,7 @@ import (
 
 	"github.com/ianmurrays/boxcrate/internal/lobby"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
+	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -28,6 +29,8 @@ type Options struct {
 	HostKey   gossh.Signer
 	// VMKey is the key the Lobby logs in to each VM's sshd with, as ubuntu.
 	VMKey gossh.Signer
+	// Publisher gives VMs their Public URL; nil when the install has none.
+	Publisher publish.Publisher
 }
 
 // Daemon is a running boxcrate.
@@ -50,7 +53,12 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		return err == nil && ok
 	}
 	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}}
-	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms})}
+	deps := lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms}
+	if o.Publisher != nil {
+		vms.pub = &publication{p: o.Publisher, vms: vms, urls: map[string]string{}}
+		deps.Publisher = vms.pub // only when set: a nil *publication would not be a nil interface
+	}
+	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, deps)}
 	for _, m := range o.Meshes {
 		dev, err := m.AddDevice(ctx, LobbyDevice)
 		if err != nil {
@@ -83,12 +91,17 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 			log.Printf("boxcrate: %s: Private URLs are down: %v", v.Name, err)
 		}
 	}
+	republish(ctx, o.Store, vms.pub, stored)
 	return d, nil
 }
 
 // Close stops the Lobby and its Mesh Devices, keeping their state for the next start.
 func (d *Daemon) Close() error {
-	err := errors.Join(d.lobby.Close(), d.vms.close())
+	err := d.lobby.Close()
+	if d.vms.pub != nil {
+		err = errors.Join(err, d.vms.pub.close())
+	}
+	err = errors.Join(err, d.vms.close())
 	for _, dev := range d.devices {
 		err = errors.Join(err, dev.Close())
 	}

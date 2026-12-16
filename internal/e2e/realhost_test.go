@@ -25,14 +25,16 @@
 //     go build -o /tmp/boxcrate ./cmd/boxcrate
 //     sudo install -d -m 700 /etc/boxcrate
 //     # /etc/boxcrate/config.json (see internal/config for every field):
-//     #   {"owner_keys": ["<your public key>"], "tailscale": {"enabled": true, "tag": "tag:boxcrate"}}
+//     #   {"owner_keys": ["<your public key>"], "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
+//     #    "publisher": "tailscale-funnel"}
 //     # /etc/boxcrate/secrets.json, mode 600:
 //     #   {"tailscale_oauth_client_secret": "tskey-client-..."}
 //     sudo /tmp/boxcrate daemon -config /etc/boxcrate/config.json
 //
 //     The tailnet policy needs tag:boxcrate in tagOwners and a grant from your devices to
 //     tag:boxcrate on ports 22, 443 and 3000-9999, and the tailnet needs MagicDNS and HTTPS
-//     certificates. Wait for "Lobby is up".
+//     certificates. For the Public URL step, the policy also needs nodeAttrs
+//     {"target": ["tag:boxcrate"], "attr": ["funnel"]}. Wait for "Lobby is up".
 //
 //  2. From a machine on the tailnet with your key in ssh-agent (the Host itself works too):
 //
@@ -58,11 +60,14 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -358,6 +363,50 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	t.Run("public URL", func(t *testing.T) {
+		// Needs "publisher": "tailscale-funnel" in the config and the "funnel" node attribute for
+		// tag:boxcrate in the tailnet policy. Skipped with BOXCRATE_NO_PUBLISHER=1.
+		if os.Getenv("BOXCRATE_NO_PUBLISHER") != "" {
+			t.Skip("BOXCRATE_NO_PUBLISHER is set")
+		}
+		if privateURL == "" {
+			t.Skip("new did not give a Private URL")
+		}
+		out, stderr, err := realSSH(t, nil, "share", "set-public", name, "--json")
+		if err != nil {
+			t.Fatalf("set-public: %v: %s", err, stderr)
+		}
+		var got struct {
+			Visibility string `json:"visibility"`
+			PublicURL  string `json:"public_url"`
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Visibility != "public" || got.PublicURL != privateURL {
+			t.Fatalf("set-public --json: %+v, %v", got, err)
+		}
+		// The proxy's own 502 from outside the tailnet shows Funnel reaches the VM's proxy. Public
+		// DNS can take a minute to serve the name.
+		var status int
+		var body string
+		for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+			status, body, err = getOutsideTailnet(got.PublicURL + "/")
+			if err == nil && strings.Contains(body, "boxcrate: nothing answered") {
+				break
+			}
+			t.Logf("outside: %d %q %v", status, body, err)
+		}
+		if status != http.StatusBadGateway || !strings.Contains(body, "boxcrate: nothing answered") {
+			t.Fatalf("outside after set-public: %d %q %v", status, body, err)
+		}
+
+		if _, stderr, err := realSSH(t, nil, "share", "set-private", name); err != nil {
+			t.Fatalf("set-private: %v: %s", err, stderr)
+		}
+		if _, body, err := getOutsideTailnet(got.PublicURL + "/"); err == nil && strings.Contains(body, "boxcrate:") {
+			t.Fatalf("outside after set-private still reaches the proxy: %q", body)
+		}
+		// Check by hand once: set-public, restart the daemon, and the Public URL answers again.
+	})
+
 	t.Run("rm", func(t *testing.T) {
 		if _, _, err := realSSH(t, nil, "rm", name); err != nil {
 			t.Fatal(err)
@@ -378,6 +427,34 @@ func TestRealHost(t *testing.T) {
 			}
 		}
 	})
+}
+
+// getOutsideTailnet fetches url as a machine on the internet would: the name is resolved by a
+// public DNS server, not MagicDNS, so the request goes through Funnel even from the tailnet.
+func getOutsideTailnet(url string) (int, string, error) {
+	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, "1.1.1.1:53")
+	}}
+	c := &http.Client{Timeout: time.Minute, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := r.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("public DNS for %s: %v", host, err)
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	}}
+	resp, err := c.Get(url)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b), err
 }
 
 // TestRealHostSetup checks that setup has nothing left to do on a Host it prepared. Run as root:

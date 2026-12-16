@@ -71,6 +71,17 @@ func (d *Device) ListenHTTPS() (net.Listener, error) {
 // DialContext connects to "<fqdn>:<port>" on the Mesh, as an Owner's device would. Only a
 // device's HTTPS ports answer.
 func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error) {
+	return m.dial(addr, func(d *Device, port uint16) *mesh.ConnListener {
+		if !mesh.HTTPSPort(port) {
+			return nil
+		}
+		return d.https
+	})
+}
+
+// dial connects to the listener that pick returns for the device at addr, or is refused.
+// m.mu is held while pick runs.
+func (m *Mesh) dial(addr string, pick func(d *Device, port uint16) *mesh.ConnListener) (net.Conn, error) {
 	host, p, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
@@ -83,12 +94,12 @@ func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error
 	var ln *mesh.ConnListener
 	for _, d := range m.devices {
 		if d.FQDN() == host {
-			ln = d.https
+			ln = pick(d, uint16(port))
 		}
 	}
 	m.mu.Unlock()
 	refused := &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("%s: connection refused", addr)}
-	if ln == nil || !mesh.HTTPSPort(uint16(port)) {
+	if ln == nil {
 		return nil, refused
 	}
 	client, server := net.Pipe()

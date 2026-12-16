@@ -14,6 +14,7 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/daemon"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 	"github.com/ianmurrays/boxcrate/internal/mesh/tailscale"
+	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
 )
@@ -63,9 +64,14 @@ func runDaemon(args []string) error {
 		meshes = append(meshes, &tailscale.Mesh{StateDir: cfg.StateDir, ClientSecret: secrets.TailscaleOAuthClientSecret, Tag: cfg.Tailscale.Tag})
 	}
 
+	var pub publish.Publisher
+	if cfg.Publisher == "tailscale-funnel" {
+		pub = publish.NewFunnel()
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey})
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, Publisher: pub})
 	if err != nil {
 		return err
 	}
