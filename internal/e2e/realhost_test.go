@@ -50,6 +50,8 @@ import (
 	"testing"
 	"time"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
 )
@@ -102,6 +104,40 @@ func TestRealHost(t *testing.T) {
 		_, stderr, err := realSSH(t, []string{"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-i", key}, "ls")
 		if err == nil || !strings.Contains(stderr, "Permission denied") {
 			t.Fatalf("want Permission denied for a stranger's key, got %v", err)
+		}
+	})
+
+	t.Run("key add, ls, rm", func(t *testing.T) {
+		key := filepath.Join(t.TempDir(), "id")
+		if err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "realhost", "-f", key).Run(); err != nil {
+			t.Fatal(err)
+		}
+		pub, err := os.ReadFile(key + ".pub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk, _, _, _, err := gossh.ParseAuthorizedKey(pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp := gossh.FingerprintSHA256(pk)
+		only := []string{"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-i", key}
+		t.Cleanup(func() { realSSH(t, nil, "key", "rm", fp) }) // no-op if rm below succeeded
+
+		if _, _, err := realSSH(t, nil, append([]string{"key", "add"}, strings.Fields(string(pub))...)...); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := realSSH(t, only, "ls"); err != nil {
+			t.Fatalf("added key refused: %v", err)
+		}
+		if out, _, err := realSSH(t, nil, "key", "ls"); err != nil || !strings.Contains(out, fp) {
+			t.Fatalf("key ls is missing %s: %v", fp, err)
+		}
+		if _, _, err := realSSH(t, nil, "key", "rm", fp); err != nil {
+			t.Fatal(err)
+		}
+		if _, stderr, err := realSSH(t, only, "ls"); err == nil || !strings.Contains(stderr, "Permission denied") {
+			t.Fatalf("want Permission denied for the removed key, got %v", err)
 		}
 	})
 
