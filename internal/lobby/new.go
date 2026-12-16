@@ -61,6 +61,10 @@ func runNew(c *Call) error {
 	return c.Print(v, func(w io.Writer) {
 		fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State)
 		for _, u := range v.PrivateURLs {
+			if !u.Up {
+				fmt.Fprintf(w, "%s\tdown until boxcrate restarts with it working\n", u.Mesh)
+				continue
+			}
 			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
 		}
 	})

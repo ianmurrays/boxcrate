@@ -30,6 +30,10 @@ func runLs(c *Call) error {
 		for _, v := range views {
 			var urls []string
 			for _, u := range v.PrivateURLs {
+				if !u.Up {
+					urls = append(urls, u.Mesh+":down")
+					continue
+				}
 				urls = append(urls, u.URL)
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%d\t%s\n", v.Name, v.State, v.Port, strings.Join(urls, " "))

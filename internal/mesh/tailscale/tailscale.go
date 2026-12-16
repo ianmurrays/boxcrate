@@ -72,6 +72,8 @@ func (d *device) Name() string { label, _, _ := strings.Cut(d.fqdn, "."); return
 
 func (d *device) FQDN() string { return d.fqdn }
 
+func (d *device) URL() string { return "https://" + d.fqdn }
+
 func (d *device) Listen(network, addr string) (net.Listener, error) { return d.s.Listen(network, addr) }
 
 func (d *device) Close() error { return d.s.Close() }
