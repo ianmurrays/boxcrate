@@ -428,7 +428,7 @@ func TestRealHost(t *testing.T) {
 			t.Errorf("cp restarted the source: boot_id %s, was %s", after, before)
 		}
 		// cloud-init resets the copy's identity at its first boot; wait for it to finish.
-		incusExec(t, cp, "cloud-init", "status", "--wait")
+		incusExec(t, cp, "sh", "-c", "cloud-init status --wait; true") // exits 2 on warnings
 		// The setup script must not run again on the copy (check by eye with a --setup-script source):
 		// `incus exec <copy> -- cloud-init query userdata` shows only the bootcmd.
 		identity := func(vm string) (ip, machineID, hostKey string) {

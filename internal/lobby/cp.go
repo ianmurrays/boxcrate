@@ -34,7 +34,7 @@ func runCp(c *Call) error {
 		return err
 	}
 	// The copy keeps its source's size and port, and nothing else, so it starts private.
-	name, err := c.reserveName(sv, c.Args[1:])
+	name, err := c.reserveName(store.VM{CPU: sv.CPU, MemoryGiB: sv.MemoryGiB, DiskGiB: sv.DiskGiB}, c.Args[1:])
 	if err != nil {
 		return err
 	}
