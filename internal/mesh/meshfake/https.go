@@ -64,12 +64,16 @@ func (d *Device) ListenHTTPS() (net.Listener, error) {
 	if d.https != nil {
 		return nil, fmt.Errorf("%s: HTTPS listener already open", d.name)
 	}
-	d.https = mesh.NewConnListener(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443})
+	port := 443
+	if d.m.plain {
+		port = 80
+	}
+	d.https = mesh.NewConnListener(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 	return d.https, nil
 }
 
 // DialContext connects to "<fqdn>:<port>" on the Mesh, as an Owner's device would. Only a
-// device's HTTPS ports answer.
+// device's HTTPS ports answer, or port 80 on a plain Mesh.
 func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error) {
 	host, p, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -88,12 +92,14 @@ func (m *Mesh) DialContext(ctx context.Context, _, addr string) (net.Conn, error
 	}
 	m.mu.Unlock()
 	refused := &net.OpError{Op: "dial", Net: "tcp", Err: fmt.Errorf("%s: connection refused", addr)}
-	if ln == nil || !mesh.HTTPSPort(uint16(port)) {
+	if ln == nil || m.plain && port != 80 || !m.plain && !mesh.HTTPSPort(uint16(port)) {
 		return nil, refused
 	}
 	client, server := net.Pipe()
-	srv := tls.Server(pipeConn{server, int(port)},
-		&tls.Config{Certificates: []tls.Certificate{m.certificate().cert}})
+	var srv net.Conn = pipeConn{server, int(port)}
+	if !m.plain {
+		srv = tls.Server(srv, &tls.Config{Certificates: []tls.Certificate{m.certificate().cert}})
+	}
 	select {
 	case <-ln.Done():
 		return nil, refused

@@ -25,7 +25,7 @@ A member of a **Mesh** that boxcrate runs on behalf of the **Lobby** or one **VM
 _Avoid_: Node, peer, machine
 
 **Private URL**:
-An HTTPS address for a port in a **VM**, reachable only from a **Mesh**.
+An address for a port in a **VM**, reachable only from a **Mesh**: HTTPS on Tailscale, plain HTTP on NetBird.
 _Avoid_: Internal URL, preview URL
 
 **Public URL**:

@@ -29,6 +29,7 @@ type H struct {
 	t        *testing.T
 	VMs      *vmfake.Backend
 	Mesh     *meshfake.Mesh
+	NetBird  *meshfake.Mesh // nil unless started WithNetBird
 	OwnerKey gossh.Signer
 	VMKey    gossh.Signer // the key boxcrate logs in to VMs with
 
@@ -75,7 +76,11 @@ func TryStart(t *testing.T, opts ...Option) (*H, error) {
 		return h, err
 	}
 	h.daemon = d
-	t.Cleanup(func() { h.daemon.Close() })
+	t.Cleanup(func() {
+		if h.daemon != nil {
+			h.daemon.Close()
+		}
+	})
 	return h, nil
 }
 
@@ -123,7 +128,11 @@ func (h *H) Dial(key gossh.Signer, user, cmd string) (Result, error) {
 }
 
 func (h *H) dial(key gossh.Signer, user, cmd string, stdin io.Reader) (Result, error) {
-	c, err := gossh.Dial("tcp", h.Mesh.Addr("boxcrate", ":22"), &gossh.ClientConfig{
+	return h.dialOn(h.Mesh, key, user, cmd, stdin)
+}
+
+func (h *H) dialOn(m *meshfake.Mesh, key gossh.Signer, user, cmd string, stdin io.Reader) (Result, error) {
+	c, err := gossh.Dial("tcp", m.Addr("boxcrate", ":22"), &gossh.ClientConfig{
 		User:            user,
 		Auth:            []gossh.AuthMethod{gossh.PublicKeys(key)},
 		HostKeyCallback: gossh.InsecureIgnoreHostKey(),
