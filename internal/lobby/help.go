@@ -33,5 +33,7 @@ func runHelp(c *Call) error {
 		tw.Flush()
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "Every command accepts --json.")
+		fmt.Fprintln(w, "ssh <vm>@boxcrate opens a shell in a VM. ssh boxcrate@boxcrate always reaches the Lobby, even when")
+		fmt.Fprintln(w, "a VM is named after your local user name, which plain `ssh boxcrate` sends.")
 	})
 }

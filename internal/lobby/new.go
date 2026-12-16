@@ -78,17 +78,7 @@ func runNew(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.Print(v, func(w io.Writer) {
-		fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State)
-		for _, u := range v.PrivateURLs {
-			if !u.Up {
-				fmt.Fprintf(w, "%s\tdown until boxcrate restarts with it working\n", u.Mesh)
-				continue
-			}
-			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
-		}
-		printHTTPSURL(w, v)
-	})
+	return c.Print(v, func(w io.Writer) { printVM(w, v) })
 }
 
 // parseNew parses new's flags, which may come before or after the name, and returns the
@@ -158,6 +148,9 @@ func (g gib) Set(s string) error {
 func (c *Call) reserveName(v store.VM, args []string) (string, error) {
 	if len(args) == 1 {
 		v.Name = args[0]
+		if v.Name == Name {
+			return "", fmt.Errorf("%q is the Lobby's name; pick another", Name)
+		}
 		if !validName.MatchString(v.Name) {
 			return "", fmt.Errorf("invalid name %q: use 1 to 58 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen", v.Name)
 		}

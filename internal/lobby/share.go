@@ -68,9 +68,16 @@ func runShareShow(c *Call) error {
 		if v.PublicURL != "" {
 			fmt.Fprintf(w, "public\t%s\n", v.PublicURL)
 		}
+		fmt.Fprintf(w, "ssh\t%s\n", v.SSH)
 		for _, u := range v.PrivateURLs {
+			if !u.Up {
+				fmt.Fprintf(w, "%s\tdown\n", u.Mesh)
+				continue
+			}
 			fmt.Fprintf(w, "%s\t%s\n", u.Mesh, u.URL)
-			fmt.Fprintf(w, "%s\t%s:<3000-9999>\n", u.Mesh, u.URL)
+			if o := otherPorts(u, ""); o != "" {
+				fmt.Fprintf(w, "%s\t%s\n", u.Mesh, o)
+			}
 		}
 		printHTTPSURL(w, v)
 	})

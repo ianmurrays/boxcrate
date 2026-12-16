@@ -19,7 +19,7 @@ import (
 )
 
 // LobbyDevice is the name of the Lobby's Mesh Device on every Mesh.
-const LobbyDevice = "boxcrate"
+const LobbyDevice = lobby.Name
 
 // Options are the daemon's dependencies.
 type Options struct {

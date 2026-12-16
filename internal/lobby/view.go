@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -17,6 +18,7 @@ type vmView struct {
 	MemoryGiB   int          `json:"memory_gib"`
 	DiskGiB     int          `json:"disk_gib"`
 	Port        int          `json:"port"` // the port the Private URLs proxy to
+	SSH         string       `json:"ssh"`  // the SSH destination, such as "vm1@boxcrate"
 	PrivateURLs []PrivateURL `json:"private_urls"`
 	Visibility  string       `json:"visibility"`           // "private" or "public"
 	PublicURL   string       `json:"public_url,omitempty"` // empty when private, or when publishing failed
@@ -42,7 +44,7 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 	}
 	out := vmView{
 		Name: name, State: st, CPU: v.CPU, MemoryGiB: v.MemoryGiB, DiskGiB: v.DiskGiB,
-		Port: port, PrivateURLs: c.Devices.URLs(name), Visibility: "private",
+		Port: port, SSH: name + "@" + Name, PrivateURLs: c.Devices.URLs(name), Visibility: "private",
 	}
 	if c.HTTPSURL != nil {
 		out.NetBirdHTTPSURL = c.HTTPSURL(name)
@@ -56,6 +58,29 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 		}
 	}
 	return out, nil
+}
+
+// printVM prints a VM as new and cp show it: its name, state, SSH destination and URLs.
+func printVM(w io.Writer, v vmView) {
+	fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State)
+	fmt.Fprintf(w, "ssh\t%s\n", v.SSH)
+	for _, u := range v.PrivateURLs {
+		if !u.Up {
+			fmt.Fprintf(w, "%s\tdown until boxcrate restarts with it working\n", u.Mesh)
+			continue
+		}
+		fmt.Fprintf(w, "%s\t%s (port %d%s)\n", u.Mesh, u.URL, v.Port, otherPorts(u, "; other ports at "))
+	}
+	printHTTPSURL(w, v)
+}
+
+// otherPorts returns prefix and "<url>:<3000-9999>" for a Private URL that serves ports 3000 to
+// 9999, which only HTTPS ones do, and "" for one that doesn't.
+func otherPorts(u PrivateURL, prefix string) string {
+	if !strings.HasPrefix(u.URL, "https://") {
+		return ""
+	}
+	return prefix + u.URL + ":<3000-9999>"
 }
 
 // printHTTPSURL prints the VM's NetBird HTTPS URL, if it has one.

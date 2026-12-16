@@ -26,7 +26,7 @@ func runLs(c *Call) error {
 	}
 	return c.Print(views, func(w io.Writer) {
 		tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tSTATE\tCPU\tMEMORY\tDISK\tPORT\tVISIBILITY\tURLS")
+		fmt.Fprintln(tw, "NAME\tSTATE\tCPU\tMEMORY\tDISK\tPORT\tVISIBILITY\tSSH\tURLS")
 		for _, v := range views {
 			var urls []string
 			for _, u := range v.PrivateURLs {
@@ -42,7 +42,7 @@ func runLs(c *Call) error {
 			if v.PublicURL != "" {
 				urls = append(urls, "public:"+v.PublicURL)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%d\t%dGiB\t%dGiB\t%d\t%s\t%s\n", v.Name, v.State, v.CPU, v.MemoryGiB, v.DiskGiB, v.Port, v.Visibility, strings.Join(urls, " "))
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%dGiB\t%dGiB\t%d\t%s\t%s\t%s\n", v.Name, v.State, v.CPU, v.MemoryGiB, v.DiskGiB, v.Port, v.Visibility, v.SSH, strings.Join(urls, " "))
 		}
 		tw.Flush()
 	})

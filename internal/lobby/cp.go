@@ -65,10 +65,5 @@ func runCp(c *Call) error {
 	if err != nil {
 		return err
 	}
-	return c.Print(v, func(w io.Writer) {
-		fmt.Fprintf(w, "%s\t%s\n", v.Name, v.State)
-		for _, u := range v.PrivateURLs {
-			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
-		}
-	})
+	return c.Print(v, func(w io.Writer) { printVM(w, v) })
 }

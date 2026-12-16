@@ -9,6 +9,9 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
+// Name is the Lobby's name on every Mesh: `ssh boxcrate` reaches it, and no VM may take it.
+const Name = "boxcrate"
+
 // Server is the Lobby. One Server can serve the listeners of several Mesh Devices.
 type Server struct {
 	srv  *ssh.Server
@@ -60,7 +63,7 @@ func (l *Server) run(s ssh.Session) int {
 	cmd, ok := commands[argv[0]]
 	if !ok {
 		fmt.Fprintf(s.Stderr(), "error: unknown command %q; run: ssh boxcrate help\n", argv[0])
-		if s.User() != "boxcrate" {
+		if s.User() != Name {
 			// The Owner may have meant a VM: the user name was not one.
 			fmt.Fprintf(s.Stderr(), "no vm is named %q; run: ssh boxcrate ls\n", s.User())
 		}
