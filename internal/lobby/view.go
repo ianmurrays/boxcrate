@@ -18,6 +18,8 @@ type vmView struct {
 	DiskGiB     int          `json:"disk_gib"`
 	Port        int          `json:"port"` // the port the Private URLs proxy to
 	PrivateURLs []PrivateURL `json:"private_urls"`
+	Visibility  string       `json:"visibility"`           // "private" or "public"
+	PublicURL   string       `json:"public_url,omitempty"` // empty when private, or when publishing failed
 	// NetBirdHTTPSURL is the VM's NetBird proxy service, behind NetBird SSO.
 	NetBirdHTTPSURL string `json:"netbird_https_url,omitempty"`
 }
@@ -38,15 +40,22 @@ func (c *Call) viewVM(ctx context.Context, name string) (vmView, error) {
 	if err != nil {
 		return vmView{}, err
 	}
-	var https string
-	if c.HTTPSURL != nil {
-		https = c.HTTPSURL(name)
+	out := vmView{
+		Name: name, State: st, CPU: v.CPU, MemoryGiB: v.MemoryGiB, DiskGiB: v.DiskGiB,
+		Port: port, PrivateURLs: c.Devices.URLs(name), Visibility: "private",
 	}
-	return vmView{
-		NetBirdHTTPSURL: https,
-		Name:            name, State: st, CPU: v.CPU, MemoryGiB: v.MemoryGiB, DiskGiB: v.DiskGiB,
-		Port: port, PrivateURLs: c.Devices.URLs(name),
-	}, nil
+	if c.HTTPSURL != nil {
+		out.NetBirdHTTPSURL = c.HTTPSURL(name)
+	}
+	if public, err := c.Store.Public(ctx, name); err != nil {
+		return vmView{}, err
+	} else if public {
+		out.Visibility = "public"
+		if c.Publisher != nil {
+			out.PublicURL = c.Publisher.PublicURL(name)
+		}
+	}
+	return out, nil
 }
 
 // printHTTPSURL prints the VM's NetBird HTTPS URL, if it has one.

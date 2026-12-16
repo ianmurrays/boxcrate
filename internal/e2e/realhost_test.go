@@ -26,7 +26,7 @@
 //     sudo install -d -m 700 /etc/boxcrate
 //     # /etc/boxcrate/config.json (see internal/config for every field):
 //     #   {"owner_keys": ["<your public key>"], "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
-//     #    "netbird": {"enabled": true}}
+//     #    "netbird": {"enabled": true}, "publisher": "tailscale-funnel"}
 //     # /etc/boxcrate/secrets.json, mode 600:
 //     #   {"tailscale_oauth_client_secret": "tskey-client-...",
 //     #    "netbird_setup_key": "<reusable, ephemeral, auto-group boxcrate>",
@@ -35,7 +35,8 @@
 //
 //     The tailnet policy needs tag:boxcrate in tagOwners and a grant from your devices to
 //     tag:boxcrate on ports 22, 443 and 3000-9999, and the tailnet needs MagicDNS and HTTPS
-//     certificates. Wait for "Lobby is up".
+//     certificates. For the Public URL step, the policy also needs nodeAttrs
+//     {"target": ["tag:boxcrate"], "attr": ["funnel"]}. Wait for "Lobby is up".
 //
 //     For NetBird (until setup does it, ticket #17): turn on the account setting
 //     peer_hostname_collision_rejected (Settings > Peers; it is account-wide: a duplicate
@@ -74,6 +75,8 @@
 //     The power steps write a file in the VM with the incus CLI, so they also need the Incus socket.
 //     The Host-reboot step restarts incus-startup.service with sudo -n, which stops and restarts
 //     every instance on the Host, like a reboot: it runs only with BOXCRATE_RESTART_INCUS=1.
+//     The loopback step starts python3 http.server in the VM on 127.0.0.1:8000, 127.0.0.1:3000 and
+//     0.0.0.0:9999 and fetches each through the Private URL.
 //
 //  3. Check by eye: `ssh <host>` still reaches the Host's own sshd, and `tailscale status` shows
 //     the device boxcrate. Stop the daemon with Ctrl-C; the Lobby device is ephemeral.
@@ -83,11 +86,14 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -241,11 +247,12 @@ func TestRealHost(t *testing.T) {
 				b, _ := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				status, body = resp.StatusCode, string(b)
-				if strings.Contains(body, "connection refused") {
+				// Lower case from the bridge dial before the VM's sshd is up, capitalised from sshd.
+				if strings.Contains(strings.ToLower(body), "connection refused") {
 					break
 				}
 			}
-			if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+			if status != http.StatusBadGateway || !strings.Contains(strings.ToLower(body), "connection refused") {
 				t.Fatalf("%s: %d %q", u, status, body)
 			}
 		}
@@ -280,11 +287,11 @@ func TestRealHost(t *testing.T) {
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			status, body = resp.StatusCode, string(b)
-			if strings.Contains(body, "connection refused") {
+			if strings.Contains(strings.ToLower(body), "connection refused") {
 				break
 			}
 		}
-		if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+		if status != http.StatusBadGateway || !strings.Contains(strings.ToLower(body), "connection refused") {
 			t.Fatalf("%s: %d %q", netbirdURL, status, body)
 		}
 	})
@@ -429,6 +436,39 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	t.Run("loopback-only dev servers", func(t *testing.T) {
+		if privateURL == "" {
+			t.Skip("needs the Private URL from new")
+		}
+		// Runs after "ssh into the vm", so the VM's sshd is up and the In-VM dialer goes through it.
+		start := `mkdir -p /tmp/bc && cd /tmp/bc && echo boxcrate-dialer > marker && ` +
+			`for a in 127.0.0.1:8000 127.0.0.1:3000 0.0.0.0:9999; do ` +
+			`setsid nohup python3 -m http.server ${a##*:} --bind ${a%:*} </dev/null >/dev/null 2>&1 & done`
+		cmd := exec.Command("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", name+"@"+lobby(), start)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("start servers: %v\n%s", err, out)
+		}
+		c := &http.Client{Timeout: 30 * time.Second}
+		for _, u := range []string{privateURL, privateURL + ":3000", privateURL + ":9999"} {
+			var body string
+			for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				resp, err := c.Get(u + "/marker")
+				if err != nil {
+					t.Fatalf("%s: %v", u, err)
+				}
+				b, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if body = string(b); resp.StatusCode == http.StatusOK {
+					break
+				}
+			}
+			if body != "boxcrate-dialer\n" {
+				t.Errorf("%s/marker: %q", u, body)
+			}
+		}
+		// Check by hand once: a server on ::1 only (python3 -m http.server 4000 --bind ::1) answers too.
+	})
+
 	t.Run("power", func(t *testing.T) {
 		if incus == nil {
 			t.Skip("needs the Incus socket")
@@ -499,6 +539,96 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	t.Run("public URL", func(t *testing.T) {
+		// Needs "publisher": "tailscale-funnel" in the config and the "funnel" node attribute for
+		// tag:boxcrate in the tailnet policy. Skipped with BOXCRATE_NO_PUBLISHER=1.
+		if os.Getenv("BOXCRATE_NO_PUBLISHER") != "" {
+			t.Skip("BOXCRATE_NO_PUBLISHER is set")
+		}
+		if privateURL == "" {
+			t.Skip("new did not give a Private URL")
+		}
+		out, stderr, err := realSSH(t, nil, "share", "set-public", name, "--json")
+		if err != nil {
+			t.Fatalf("set-public: %v: %s", err, stderr)
+		}
+		var got struct {
+			Visibility string `json:"visibility"`
+			PublicURL  string `json:"public_url"`
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Visibility != "public" || got.PublicURL != privateURL {
+			t.Fatalf("set-public --json: %+v, %v", got, err)
+		}
+		// The proxy's own 502 from outside the tailnet shows Funnel reaches the VM's proxy. Public
+		// DNS can take a minute to serve the name.
+		var status int
+		var body string
+		for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+			status, body, err = getOutsideTailnet(got.PublicURL + "/")
+			if err == nil && strings.Contains(body, "boxcrate: nothing answered") {
+				break
+			}
+			t.Logf("outside: %d %q %v", status, body, err)
+		}
+		if status != http.StatusBadGateway || !strings.Contains(body, "boxcrate: nothing answered") {
+			t.Fatalf("outside after set-public: %d %q %v", status, body, err)
+		}
+
+		if _, stderr, err := realSSH(t, nil, "share", "set-private", name); err != nil {
+			t.Fatalf("set-private: %v: %s", err, stderr)
+		}
+		if _, body, err := getOutsideTailnet(got.PublicURL + "/"); err == nil && strings.Contains(body, "boxcrate:") {
+			t.Fatalf("outside after set-private still reaches the proxy: %q", body)
+		}
+		// Check by hand once: set-public, restart the daemon, and the Public URL answers again.
+	})
+
+	t.Run("cp", func(t *testing.T) {
+		if incus == nil {
+			t.Skip("needs the Incus socket")
+		}
+		cp := name + "-cp"
+		t.Cleanup(func() { realSSH(t, nil, "rm", cp) })
+		bootID := func(vm string) string {
+			return strings.TrimSpace(incusExec(t, vm, "cat", "/proc/sys/kernel/random/boot_id"))
+		}
+		before := bootID(name)
+		start := time.Now()
+		out, _, err := realSSH(t, nil, "cp", name, cp, "--json")
+		t.Logf("cp took %s (the spike's storage copy took 0.11 s)", time.Since(start))
+		var got struct{ Name, State string }
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.Name != cp || got.State != vm.Running {
+			t.Fatalf("cp --json: %q, %v", out, err)
+		}
+		if after := bootID(name); after != before {
+			t.Errorf("cp restarted the source: boot_id %s, was %s", after, before)
+		}
+		// cloud-init resets the copy's identity at its first boot; wait for it to finish.
+		incusExec(t, cp, "sh", "-c", "cloud-init status --wait; true") // exits 2 on warnings
+		// The setup script must not run again on the copy (check by eye with a --setup-script source):
+		// `incus exec <copy> -- cloud-init query userdata` shows only the bootcmd.
+		identity := func(vm string) (ip, machineID, hostKey string) {
+			ip = strings.Fields(incusExec(t, vm, "hostname", "-I") + " -")[0]
+			return ip, incusExec(t, vm, "cat", "/etc/machine-id"), incusExec(t, vm, "cat", "/etc/ssh/ssh_host_ed25519_key.pub")
+		}
+		sIP, sMID, sKey := identity(name)
+		cIP, cMID, cKey := identity(cp)
+		t.Logf("source %s, copy %s", sIP, cIP)
+		if cIP == "-" || cIP == sIP {
+			t.Errorf("IP address: source %q, copy %q", sIP, cIP)
+		}
+		if cMID == sMID {
+			t.Errorf("same machine-id %q", cMID)
+		}
+		if cKey == sKey {
+			t.Errorf("same SSH host key %q", cKey)
+		}
+		// The Lobby reads the copy's new host key through the agent, so passthrough works.
+		if _, _, err := realSSH(t, []string{"-l", cp}, "true"); err != nil {
+			t.Errorf("ssh %s@lobby: %v", cp, err)
+		}
+	})
+
 	t.Run("rm", func(t *testing.T) {
 		if _, _, err := realSSH(t, nil, "rm", name); err != nil {
 			t.Fatal(err)
@@ -523,6 +653,34 @@ func TestRealHost(t *testing.T) {
 			}
 		}
 	})
+}
+
+// getOutsideTailnet fetches url as a machine on the internet would: the name is resolved by a
+// public DNS server, not MagicDNS, so the request goes through Funnel even from the tailnet.
+func getOutsideTailnet(url string) (int, string, error) {
+	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, "1.1.1.1:53")
+	}}
+	c := &http.Client{Timeout: time.Minute, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := r.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("public DNS for %s: %v", host, err)
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	}}
+	resp, err := c.Get(url)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b), err
 }
 
 // TestRealHostSetup checks that setup has nothing left to do on a Host it prepared. Run as root:

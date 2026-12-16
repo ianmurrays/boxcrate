@@ -20,14 +20,18 @@ const DefaultPath = "/etc/boxcrate/config.json"
 //	  "secrets_file": "/etc/boxcrate/secrets.json",
 //	  "owner_keys": ["ssh-ed25519 AAAA... me@laptop"],
 //	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
-//	  "netbird": {"enabled": true, "management_url": "https://api.netbird.io", "proxy_domain": "prx.example.com"}
+//	  "netbird": {"enabled": true, "management_url": "https://api.netbird.io", "proxy_domain": "prx.example.com"},
+//	  "publisher": "tailscale-funnel"
 //	}
+//
+// publisher is "" (no Publisher: no VM can be public) or "tailscale-funnel".
 type Config struct {
 	StateDir    string    `json:"state_dir"`
 	SecretsFile string    `json:"secrets_file"`
 	OwnerKeys   []string  `json:"owner_keys"`
 	Tailscale   Tailscale `json:"tailscale"`
 	NetBird     NetBird   `json:"netbird"`
+	Publisher   string    `json:"publisher"`
 }
 
 // NetBird needs the account setting peer_hostname_collision_rejected turned on, or every
@@ -64,6 +68,15 @@ func Load(path string) (*Config, error) {
 	}
 	if _, err := c.ParseOwnerKeys(); err != nil {
 		return nil, err
+	}
+	switch c.Publisher {
+	case "":
+	case "tailscale-funnel":
+		if !c.Tailscale.Enabled {
+			return nil, errors.New("config: publisher tailscale-funnel needs tailscale enabled")
+		}
+	default:
+		return nil, fmt.Errorf("config: unknown publisher %q; use \"tailscale-funnel\" or leave it out", c.Publisher)
 	}
 	return c, nil
 }

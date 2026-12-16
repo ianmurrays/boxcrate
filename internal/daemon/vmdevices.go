@@ -22,6 +22,7 @@ type vmDevices struct {
 	up     []mesh.Mesh // the Meshes the Lobby joined at start; set before the Lobby serves
 	store  *store.Store
 	vms    vm.Backend
+	pub    *publication // nil without a Publisher
 
 	services    mesh.ProxyServices // nil without NetBird proxy services
 	proxyDomain string
@@ -35,6 +36,24 @@ type vmDevice struct {
 	mesh string
 	dev  mesh.Device
 	srv  *http.Server
+}
+
+// handler is the VM's proxy, behind its Private URLs and, wrapped, its Public URL.
+func (d *vmDevices) handler(name string) http.Handler {
+	return proxy.New(name,
+		func(ctx context.Context) (int, error) { return d.store.Port(ctx, name) },
+		func(ctx context.Context, port int) (net.Conn, error) { return d.vms.Dial(ctx, name, port) })
+}
+
+// devices returns the VM's running Mesh Devices, by Mesh name.
+func (d *vmDevices) devices(name string) map[string]mesh.Device {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := map[string]mesh.Device{}
+	for _, v := range d.running[name] {
+		out[v.mesh] = v.dev
+	}
+	return out
 }
 
 // Add joins the VM's device on every Mesh that is up. A Mesh that is down gets no device and
@@ -107,9 +126,7 @@ func (d *vmDevices) join(ctx context.Context, m mesh.Mesh, name string) (vmDevic
 	if err != nil {
 		return vmDevice{}, errors.Join(fmt.Errorf("%s: listen on %s: %w", m.Name(), dev.FQDN(), err), v.remove(context.WithoutCancel(ctx)))
 	}
-	v.srv = &http.Server{Handler: proxy.New(name,
-		func(ctx context.Context) (int, error) { return d.store.Port(ctx, name) },
-		func(ctx context.Context, port int) (net.Conn, error) { return d.vms.Dial(ctx, name, port) })}
+	v.srv = &http.Server{Handler: d.handler(name)}
 	go v.srv.Serve(ln)
 	return v, nil
 }
@@ -120,7 +137,11 @@ func (d *vmDevices) Remove(ctx context.Context, name string) error {
 	delete(d.running, name)
 	delete(d.withService, name)
 	d.mu.Unlock()
-	err := d.removeService(ctx, name)
+	var err error
+	if d.pub != nil {
+		err = d.pub.Unpublish(ctx, name)
+	}
+	err = errors.Join(err, d.removeService(ctx, name))
 	for _, v := range devs {
 		err = errors.Join(err, v.remove(ctx))
 	}

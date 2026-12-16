@@ -15,6 +15,7 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 	"github.com/ianmurrays/boxcrate/internal/mesh/netbird"
 	"github.com/ianmurrays/boxcrate/internal/mesh/tailscale"
+	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
 )
@@ -54,7 +55,7 @@ func runDaemon(args []string) error {
 	if err != nil {
 		return err
 	}
-	vms.SSHKey = vmKey.PublicKey()
+	vms.SSHKey = vmKey
 
 	var meshes []mesh.Mesh
 	if cfg.Tailscale.Enabled {
@@ -74,10 +75,14 @@ func runDaemon(args []string) error {
 	if cfg.NetBird.Enabled && cfg.NetBird.ProxyDomain != "" {
 		proxy = netbird.NewServices(cfg.NetBird.ManagementURL, secrets.NetBirdAdminToken)
 	}
+	var pub publish.Publisher
+	if cfg.Publisher == "tailscale-funnel" {
+		pub = publish.NewFunnel()
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, NetBirdProxy: proxy, NetBirdProxyDomain: cfg.NetBird.ProxyDomain})
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, Publisher: pub, NetBirdProxy: proxy, NetBirdProxyDomain: cfg.NetBird.ProxyDomain})
 	if err != nil {
 		return err
 	}

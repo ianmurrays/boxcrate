@@ -1,6 +1,7 @@
 // Package incusvm is the VM backend on Incus.
 //
-// It is tested only by the real-Host check (internal/e2e, build tag realhost).
+// It is tested by the real-Host check (internal/e2e, build tag realhost); only its In-VM dialer
+// has unit tests.
 package incusvm
 
 import (
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	incus "github.com/lxc/incus/v6/client"
 	"github.com/lxc/incus/v6/shared/api"
@@ -27,8 +29,12 @@ const DefaultImage = "images:ubuntu/24.04/cloud"
 // Backend creates VMs on the local Incus server.
 type Backend struct {
 	c incus.InstanceServer
-	// SSHKey is put in ubuntu's authorized_keys in every new VM, for `<vm>@boxcrate`.
-	SSHKey gossh.PublicKey
+	// SSHKey logs in to every new VM as ubuntu, for `<vm>@boxcrate` and the In-VM dialer: its
+	// public key is put in ubuntu's authorized_keys.
+	SSHKey gossh.Signer
+
+	tunnelOnce sync.Once
+	tunnel     *sshDialer
 }
 
 // Connect connects to the local Incus socket ($INCUS_SOCKET or the default path).
@@ -101,9 +107,10 @@ func (b *Backend) Create(ctx context.Context, s vm.Spec) error {
 			// boot.autostart stays unset: Incus then restores each VM's last power state.
 			// No reservations: Incus overcommits CPU and memory.
 			Config: map[string]string{
-				"limits.cpu":           strconv.Itoa(s.CPU),
-				"limits.memory":        fmt.Sprintf("%dGiB", s.MemoryGiB),
-				"cloud-init.user-data": vm.UserData(b.authorizedKeys(s), s.SetupScript),
+				"limits.cpu":                strconv.Itoa(s.CPU),
+				"limits.memory":             fmt.Sprintf("%dGiB", s.MemoryGiB),
+				"cloud-init.user-data":      vm.UserData(b.authorizedKeys(s), s.SetupScript),
+				"cloud-init.network-config": networkConfig, // so a copy gets its own IP address
 			},
 			Devices: map[string]map[string]string{"root": root},
 		},
@@ -118,7 +125,7 @@ func (b *Backend) Create(ctx context.Context, s vm.Spec) error {
 func (b *Backend) authorizedKeys(s vm.Spec) []string {
 	keys := s.AuthorizedKeys
 	if b.SSHKey != nil {
-		keys = append(slices.Clone(keys), strings.TrimSpace(string(gossh.MarshalAuthorizedKey(b.SSHKey))))
+		keys = append(slices.Clone(keys), strings.TrimSpace(string(gossh.MarshalAuthorizedKey(b.SSHKey.PublicKey()))))
 	}
 	return keys
 }

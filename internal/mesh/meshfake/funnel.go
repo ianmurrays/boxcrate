@@ -1,0 +1,36 @@
+package meshfake
+
+import (
+	"context"
+	"fmt"
+	"net"
+
+	"github.com/ianmurrays/boxcrate/internal/mesh"
+)
+
+// ListenFunnel opens the device to the internet on port 443, as Tailscale Funnel does.
+// FunnelDialContext reaches it.
+func (d *Device) ListenFunnel() (net.Listener, error) {
+	d.m.mu.Lock()
+	defer d.m.mu.Unlock()
+	if d.funnel != nil {
+		select {
+		case <-d.funnel.Done():
+		default:
+			return nil, fmt.Errorf("%s: funnel listener already open", d.name)
+		}
+	}
+	d.funnel = mesh.NewConnListener(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443})
+	return d.funnel, nil
+}
+
+// FunnelDialContext connects to "<fqdn>:<port>" from the internet, off the Mesh: only a device's
+// open funnel listener on port 443 answers.
+func (m *Mesh) FunnelDialContext(_ context.Context, _, addr string) (net.Conn, error) {
+	return m.dial(addr, func(d *Device, port uint16) *mesh.ConnListener {
+		if port != 443 {
+			return nil
+		}
+		return d.funnel
+	})
+}

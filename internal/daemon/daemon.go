@@ -13,6 +13,7 @@ import (
 
 	"github.com/ianmurrays/boxcrate/internal/lobby"
 	"github.com/ianmurrays/boxcrate/internal/mesh"
+	"github.com/ianmurrays/boxcrate/internal/publish"
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -29,6 +30,8 @@ type Options struct {
 	HostKey   gossh.Signer
 	// VMKey is the key the Lobby logs in to each VM's sshd with, as ubuntu.
 	VMKey gossh.Signer
+	// Publisher gives VMs their Public URL; nil when the install has none.
+	Publisher publish.Publisher
 	// NetBirdProxy, when set with NetBirdProxyDomain, gives every VM an HTTPS URL as a NetBird
 	// proxy service at <vm>.<NetBirdProxyDomain>, behind NetBird SSO.
 	NetBirdProxy       mesh.ProxyServices
@@ -59,7 +62,12 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if o.NetBirdProxy != nil && o.NetBirdProxyDomain != "" {
 		vms.services, vms.proxyDomain = o.NetBirdProxy, o.NetBirdProxyDomain
 	}
-	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL})}
+	deps := lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL}
+	if o.Publisher != nil {
+		vms.pub = &publication{p: o.Publisher, vms: vms, urls: map[string]string{}}
+		deps.Publisher = vms.pub // only when set: a nil *publication would not be a nil interface
+	}
+	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, deps)}
 	// Each Mesh that fails is logged and skipped, so one outage doesn't take down the others.
 	var failed error
 	var lns []net.Listener
@@ -91,6 +99,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	for _, v := range stored {
 		vms.rejoin(ctx, v.Name)
 	}
+	republish(ctx, o.Store, vms.pub, stored)
 	return d, nil
 }
 
@@ -115,7 +124,11 @@ func (d *Daemon) joinLobby(ctx context.Context, m mesh.Mesh) (net.Listener, erro
 
 // Close stops the Lobby and its Mesh Devices, keeping their state for the next start.
 func (d *Daemon) Close() error {
-	err := errors.Join(d.lobby.Close(), d.vms.close())
+	err := d.lobby.Close()
+	if d.vms.pub != nil {
+		err = errors.Join(err, d.vms.pub.close())
+	}
+	err = errors.Join(err, d.vms.close())
 	for _, dev := range d.devices {
 		err = errors.Join(err, dev.Close())
 	}

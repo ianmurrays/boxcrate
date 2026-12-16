@@ -47,3 +47,16 @@ func TestSecretsMustBePrivate(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestLoadChecksPublisher(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"owner_keys":["` + key + `"],"tailscale":{"enabled":true},"publisher":"tailscale-funnel"}`: "",
+		`{"owner_keys":["` + key + `"],"publisher":"tailscale-funnel"}`:                              "needs tailscale enabled",
+		`{"owner_keys":["` + key + `"],"publisher":"ngrok"}`:                                         `unknown publisher "ngrok"`,
+	} {
+		_, err := Load(write(t, "c.json", body, 0o644))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: got %v, want %q", body, err, want)
+		}
+	}
+}

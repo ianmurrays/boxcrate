@@ -187,3 +187,20 @@ func TestTailscaleURLIgnoresForwardedHeadersFromTheClient(t *testing.T) {
 		t.Errorf("app saw %q", b)
 	}
 }
+
+func TestCpGivesTheCopyItsOwnNetBirdProxyService(t *testing.T) {
+	h := Start(t, WithNetBirdProxy())
+	h.SSH("new", "vm1")
+
+	if r := h.SSH("cp", "vm1", "vm2"); r.Exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+
+	var domains []string
+	for _, s := range h.NetBirdAPI.Services() {
+		domains = append(domains, s.Domain)
+	}
+	if slices.Sort(domains); !slices.Equal(domains, []string{"vm1.prx.test", "vm2.prx.test"}) {
+		t.Errorf("service domains %v", domains)
+	}
+}

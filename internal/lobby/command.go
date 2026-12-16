@@ -45,6 +45,8 @@ type Deps struct {
 	VMs     vm.Backend
 	VMKey   gossh.Signer // logs in to VMs for `<vm>@boxcrate`
 	Devices Devices
+	// Publisher gives VMs their Public URL; nil when the install has none.
+	Publisher Publisher
 	// HTTPSURL returns the VM's NetBird HTTPS URL, or "" if it has none. Nil means none.
 	HTTPSURL func(vm string) string
 }
