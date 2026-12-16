@@ -13,7 +13,7 @@ func TestNoCommandPrintsHelp(t *testing.T) {
 	if r.Exit != 0 {
 		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
 	}
-	for _, cmd := range []string{"new <name>", "ls", "rm <name> [name...]", "--json"} {
+	for _, cmd := range []string{"new [name]", "ls", "rm <name> [name...]", "--json"} {
 		if !strings.Contains(r.Stdout, cmd) {
 			t.Errorf("help is missing %q:\n%s", cmd, r.Stdout)
 		}

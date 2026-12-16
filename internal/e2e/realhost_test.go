@@ -115,7 +115,7 @@ func TestRealHost(t *testing.T) {
 
 	t.Run("help", func(t *testing.T) {
 		out, _, err := realSSH(t, nil)
-		if err != nil || !strings.Contains(out, "new <name>") {
+		if err != nil || !strings.Contains(out, "new [name]") {
 			t.Fatalf("help: %v", err)
 		}
 	})
@@ -169,7 +169,9 @@ func TestRealHost(t *testing.T) {
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
-		out, _, err := realSSH(t, nil, "new", name, "--json")
+		// A small VM with a setup script that records each run, so a second run would show.
+		out, _, err := realSSH(t, nil, "new", name, "--json", "--cpu", "1", "--memory", "2", "--disk", "12GiB",
+			"--setup-script", "'#!/bin/sh\necho ran >> /root/setup-ran\n'")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -225,16 +227,63 @@ func TestRealHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got []struct{ Name, State string }
+		var got []struct {
+			Name, State string
+			CPU         int
+			M           int `json:"memory_gib"`
+			D           int `json:"disk_gib"`
+		}
 		if err := json.Unmarshal([]byte(out), &got); err != nil {
 			t.Fatal(err)
 		}
 		for _, v := range got {
 			if v.Name == name && v.State == vm.Running {
+				if v.CPU != 1 || v.M != 2 || v.D != 12 {
+					t.Fatalf("size in ls: %+v", v)
+				}
 				return
 			}
 		}
 		t.Fatalf("%s not running in ls: %+v", name, got)
+	})
+
+	t.Run("unknown image", func(t *testing.T) {
+		bad := name + "-img"
+		_, stderr, err := realSSH(t, nil, "new", bad, "--image", "images:nope/1")
+		if err == nil || !strings.Contains(stderr, "unknown image") {
+			t.Fatalf("want unknown image, got %v", err)
+		}
+		if out, _, _ := realSSH(t, nil, "ls", "--json"); strings.Contains(out, bad) {
+			t.Fatalf("%s listed after a failed new", bad)
+		}
+	})
+
+	t.Run("inside the VM", func(t *testing.T) {
+		if incus == nil {
+			t.Skip("needs the Incus socket")
+		}
+		incusExec(t, name, "sh", "-c", "cloud-init status --wait; true") // exit 2 means warnings
+		if got := incusExec(t, name, "cat", "/root/setup-ran"); got != "ran\n" {
+			t.Fatalf("want the setup script to have run once, /root/setup-ran is %q", got)
+		}
+		if got := incusExec(t, name, "nproc"); strings.TrimSpace(got) != "1" {
+			t.Errorf("nproc %q", got)
+		}
+		// The Owner's keys are ubuntu's, and ubuntu has passwordless sudo. Logging in over SSH
+		// itself is checked with ssh <vm>@boxcrate (#8).
+		if got := incusExec(t, name, "cat", "/home/ubuntu/.ssh/authorized_keys"); !strings.Contains(got, "ssh-") {
+			t.Errorf("ubuntu's authorized_keys: %q", got)
+		}
+		incusExec(t, name, "su", "-", "ubuntu", "-c", "sudo -n true")
+
+		// The setup script runs only at first boot.
+		if out, err := exec.Command("incus", "restart", name).CombinedOutput(); err != nil {
+			t.Fatalf("incus restart: %v\n%s", err, out)
+		}
+		incusExec(t, name, "sh", "-c", "cloud-init status --wait; true") // also waits for the agent
+		if got := incusExec(t, name, "cat", "/root/setup-ran"); got != "ran\n" {
+			t.Fatalf("after a restart /root/setup-ran is %q, want one run", got)
+		}
 	})
 
 	t.Run("ssh into the vm", func(t *testing.T) {
