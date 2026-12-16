@@ -27,6 +27,10 @@
 //     (sg incus-admin -c 'go test ...'). Set BOXCRATE_NO_INCUS=1 to skip those checks when running
 //     from another machine.
 //
+//     The power steps write a file in the VM with the incus CLI, so they also need the Incus socket.
+//     The Host-reboot step restarts incus-startup.service, which stops and restarts every
+//     instance on the Host, like a reboot: it runs only with BOXCRATE_RESTART_INCUS=1, as root.
+//
 //  3. Check by eye: `ssh <host>` still reaches the Host's own sshd, and `tailscale status` shows
 //     the device boxcrate. Stop the daemon with Ctrl-C; the Lobby device is ephemeral.
 //
@@ -44,6 +48,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
@@ -135,6 +140,65 @@ func TestRealHost(t *testing.T) {
 		t.Fatalf("%s not running in ls: %+v", name, got)
 	})
 
+	t.Run("power", func(t *testing.T) {
+		if incus == nil {
+			t.Skip("needs the Incus socket")
+		}
+		power := func(cmd, want string) {
+			t.Helper()
+			out, _, err := realSSH(t, nil, cmd, name, "--json")
+			var got struct{ Name, State string }
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.State != want {
+				t.Fatalf("%s --json: %q, %v", cmd, out, err)
+			}
+			if st, err := incus.State(t.Context(), name); err != nil || st != want {
+				t.Fatalf("after %s: incus state %q, %v", cmd, st, err)
+			}
+		}
+		incusExec(t, name, "sh", "-c", "echo kept > /root/boxcrate-power")
+		power("stop", vm.Stopped)
+		power("stop", vm.Stopped) // stopping a stopped VM is not an error
+		power("start", vm.Running)
+		if out := incusExec(t, name, "cat", "/root/boxcrate-power"); strings.TrimSpace(out) != "kept" {
+			t.Fatalf("file after stop and start: %q", out)
+		}
+		power("restart", vm.Running)
+		_, stderr, err := realSSH(t, nil, "stop", "no-such-vm-"+name)
+		if err == nil || !strings.Contains(stderr, "no vm") {
+			t.Fatalf("stop on an unknown VM: %v, %q", err, stderr)
+		}
+	})
+
+	t.Run("host reboot", func(t *testing.T) {
+		if incus == nil || os.Getenv("BOXCRATE_RESTART_INCUS") != "1" {
+			t.Skip("set BOXCRATE_RESTART_INCUS=1 (as root) to restart every Incus instance on the Host")
+		}
+		// incus-startup's stop runs Incus's shutdown, which stops every instance but keeps a running
+		// one's last power state, as a Host shutdown does. Its start brings Incus back up.
+		reboot := func(want string) {
+			t.Helper()
+			if out, err := exec.Command("systemctl", "restart", "incus-startup.service").CombinedOutput(); err != nil {
+				t.Fatalf("systemctl restart incus-startup: %v\n%s", err, out)
+			}
+			var st string
+			for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				if st, _ = incus.State(t.Context(), name); st == want {
+					return
+				}
+			}
+			t.Fatalf("after the Incus restart %s is %q, want %q", name, st, want)
+		}
+		reboot(vm.Running) // running before, so Incus starts it again
+		if _, _, err := realSSH(t, nil, "stop", name); err != nil {
+			t.Fatal(err)
+		}
+		reboot(vm.Stopped) // the Owner stopped it, so it stays stopped
+		out, _, _ := realSSH(t, nil, "ls", "--json")
+		if !strings.Contains(out, `"stopped"`) {
+			t.Fatalf("ls after the Incus restart: %s", out)
+		}
+	})
+
 	t.Run("rm", func(t *testing.T) {
 		if _, _, err := realSSH(t, nil, "rm", name); err != nil {
 			t.Fatal(err)
@@ -149,4 +213,18 @@ func TestRealHost(t *testing.T) {
 			}
 		}
 	})
+}
+
+// incusExec runs argv in the VM with the incus CLI, retrying until the VM's agent answers.
+func incusExec(t *testing.T, name string, argv ...string) string {
+	t.Helper()
+	var out []byte
+	var err error
+	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		if out, err = exec.Command("incus", append([]string{"exec", name, "--"}, argv...)...).CombinedOutput(); err == nil {
+			return string(out)
+		}
+	}
+	t.Fatalf("incus exec %s %v: %v\n%s", name, argv, err, out)
+	return ""
 }
