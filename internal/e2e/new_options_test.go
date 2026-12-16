@@ -89,6 +89,8 @@ func TestNewRefusesBadFlags(t *testing.T) {
 		{[]string{"--cpu", "two"}, "-cpu"},
 		{[]string{"--memory", "0"}, "-memory"},
 		{[]string{"--memory", "4MB"}, "-memory"},
+		{[]string{"--memory", "8B"}, "-memory"},
+		{[]string{"--memory", "8Gi"}, "-memory"},
 		{[]string{"--disk", "-5"}, "-disk"},
 		{[]string{"--disk", "1.5G"}, "-disk"},
 		{[]string{"--bogus"}, "bogus"},

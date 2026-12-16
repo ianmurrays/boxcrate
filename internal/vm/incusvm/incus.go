@@ -64,11 +64,14 @@ func (b *Backend) checkImage(image string) (api.InstanceSource, error) {
 }
 
 func (b *Backend) Create(ctx context.Context, s vm.Spec) error {
-	image := s.Image
-	if image == "" {
-		image = DefaultImage
+	var src api.InstanceSource
+	var err error
+	if s.Image == "" {
+		// The default is known to exist; skip fetching the image server's index.
+		_, src, err = b.imageServer(DefaultImage)
+	} else {
+		src, err = b.checkImage(s.Image)
 	}
-	src, err := b.checkImage(image)
 	if err != nil {
 		return err
 	}

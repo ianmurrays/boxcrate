@@ -123,7 +123,13 @@ type gib struct{ p *int }
 func (g gib) String() string { return count(g).String() }
 
 func (g gib) Set(s string) error {
-	n := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(s, "B"), "i"), "G")
+	n := s
+	for _, unit := range []string{"GiB", "GB", "G"} {
+		if t, ok := strings.CutSuffix(s, unit); ok {
+			n = t
+			break
+		}
+	}
 	if err := (count{g.p}).Set(n); err != nil {
 		return fmt.Errorf("want a whole number of GiB such as 8 or 8GiB, got %q", s)
 	}

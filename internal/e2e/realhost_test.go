@@ -201,7 +201,7 @@ func TestRealHost(t *testing.T) {
 		if incus == nil {
 			t.Skip("needs the Incus socket")
 		}
-		incusExec(t, name, "cloud-init", "status", "--wait")
+		incusExec(t, name, "sh", "-c", "cloud-init status --wait; true") // exit 2 means warnings
 		if got := incusExec(t, name, "cat", "/root/setup-ran"); got != "ran\n" {
 			t.Fatalf("want the setup script to have run once, /root/setup-ran is %q", got)
 		}
@@ -219,7 +219,7 @@ func TestRealHost(t *testing.T) {
 		if out, err := exec.Command("incus", "restart", name).CombinedOutput(); err != nil {
 			t.Fatalf("incus restart: %v\n%s", err, out)
 		}
-		incusExec(t, name, "cloud-init", "status", "--wait") // waits for the agent to be back
+		incusExec(t, name, "sh", "-c", "cloud-init status --wait; true") // exit 2 means warnings // waits for the agent to be back
 		if got := incusExec(t, name, "cat", "/root/setup-ran"); got != "ran\n" {
 			t.Fatalf("after a restart /root/setup-ran is %q, want one run", got)
 		}
