@@ -35,6 +35,10 @@ type Backend interface {
 	Start(ctx context.Context, name string) error
 	Stop(ctx context.Context, name string) error
 	Restart(ctx context.Context, name string) error
+	// Copy copies the VM src, running or stopped, to a new VM dst from a storage snapshot, without
+	// stopping src, and starts the copy. The copy gets its own machine-id, SSH host keys and IP
+	// address. It returns ErrNotFound for a missing src.
+	Copy(ctx context.Context, src, dst string) error
 	// Delete stops and deletes the VM. A missing VM is not an error.
 	Delete(ctx context.Context, name string) error
 	// Dial opens a TCP connection to a port in the VM.

@@ -26,6 +26,8 @@ type Backend struct {
 	FailCreate error
 	// FailAfterCreate, when set, makes Create create the VM and then return it, like a failed start.
 	FailAfterCreate error
+	// FailAfterCopy, when set, makes Copy create the copy and then return it, like a failed start.
+	FailAfterCopy error
 }
 
 type sshd struct {
