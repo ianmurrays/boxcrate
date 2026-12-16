@@ -49,9 +49,9 @@ func (h *H) ServeVMSSHD(name string, key ssh.PublicKey) {
 
 func fakeVMSession(s ssh.Session) {
 	if pty, win, ok := s.Pty(); ok {
-		fmt.Fprintf(s, "pty %s %dx%d\n", pty.Term, pty.Window.Width, pty.Window.Height)
-		<-win // the initial size
-		w := <-win
+		w := <-win // the initial size; pty.Window may already hold a later one
+		fmt.Fprintf(s, "pty %s %dx%d\n", pty.Term, w.Width, w.Height)
+		w = <-win
 		fmt.Fprintf(s, "resize %dx%d\n", w.Width, w.Height)
 		s.Exit(0)
 		return

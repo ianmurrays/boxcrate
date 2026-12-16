@@ -177,3 +177,53 @@ func TestLobbyRefusesPortForwarding(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestPassthroughSubsystemOnStoppedVM(t *testing.T) {
+	// What scp to a stopped VM sees.
+	h := Start(t)
+	h.NewVMWithSSHD("vm1")
+	h.VMs.Put("vm1", "stopped")
+	s, err := h.Client(h.OwnerKey, "vm1").NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderrPipe, _ := s.StderrPipe()
+	if err := s.RequestSubsystem("sftp"); err != nil {
+		t.Fatal(err)
+	}
+
+	stderr, err := io.ReadAll(stderrPipe)
+
+	if err != nil || !strings.Contains(string(stderr), `vm "vm1" is stopped; run: ssh boxcrate start vm1`) {
+		t.Fatalf("err %v, stderr %q", err, stderr)
+	}
+}
+
+func TestUnknownUserWithNoCommandGetsLobbyHelp(t *testing.T) {
+	// By design: any user that is not a VM is the Lobby, since `ssh boxcrate` sends the local user.
+	h := Start(t)
+
+	r, err := h.Dial(h.OwnerKey, "nope", "")
+
+	if err != nil || r.Exit != 0 || !strings.Contains(r.Stdout, "Usage: ssh boxcrate") {
+		t.Fatalf("err %v, got %+v", err, r)
+	}
+}
+
+func TestLobbyRefusesSubsystems(t *testing.T) {
+	h := Start(t)
+	s, err := h.Client(h.OwnerKey, "boxcrate").NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderrPipe, _ := s.StderrPipe()
+	if err := s.RequestSubsystem("sftp"); err != nil {
+		t.Fatal(err)
+	}
+
+	stderr, err := io.ReadAll(stderrPipe)
+
+	if err != nil || !strings.Contains(string(stderr), "only through <vm>@boxcrate") {
+		t.Fatalf("err %v, stderr %q", err, stderr)
+	}
+}

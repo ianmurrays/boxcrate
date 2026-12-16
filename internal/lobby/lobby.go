@@ -23,6 +23,8 @@ func New(hostKey gossh.Signer, authorized func(ssh.PublicKey) bool, deps Deps) *
 		Handler: l.handle,
 		// Never leave this nil: with no auth handlers gliderlabs accepts everyone.
 		PublicKeyHandler: func(_ ssh.Context, key ssh.PublicKey) bool { return authorized(key) },
+		// Every subsystem reaches run, so scp to a stopped VM still says why it failed.
+		SubsystemHandlers: map[string]ssh.SubsystemHandler{"default": l.handle},
 		ChannelHandlers: map[string]ssh.ChannelHandler{
 			"session":      l.sessionChannel,
 			"direct-tcpip": l.directTCPIPChannel,
@@ -45,6 +47,10 @@ func (l *Server) handle(s ssh.Session) {
 func (l *Server) run(s ssh.Session) int {
 	if u := l.upstream(s.Context()); u.err != nil {
 		fmt.Fprintf(s.Stderr(), "error: %v\n", u.err)
+		return 1
+	}
+	if s.Subsystem() != "" {
+		fmt.Fprintf(s.Stderr(), "error: subsystem %q works only through <vm>@boxcrate\n", s.Subsystem())
 		return 1
 	}
 	argv := s.Command()
