@@ -5,6 +5,21 @@
 //
 // Before running:
 //
+//  0. Prepare the Host with setup (ticket #16), as root, and check its plan by eye before each yes:
+//
+//     go build -o /tmp/boxcrate ./cmd/boxcrate && sudo install /tmp/boxcrate /usr/local/bin/boxcrate
+//     sudo boxcrate setup
+//
+//     It must refuse on a machine without /dev/kvm, pick a 10.x.y.0/24 that `ip route` and
+//     `docker network inspect` don't already use, and end with "The Host is set up". Then:
+//     - `sudo boxcrate setup` again prints "nothing to change"; TestRealHostSetup checks the same.
+//     - Setup enables the boxcrate unit. Once the config from step 1 exists, start it with
+//     `sudo systemctl start boxcrate` instead of running the daemon by hand in step 1.
+//     - Reboot the Host, start the daemon, and from a VM (`incus exec <vm> -- bash`): it has an
+//     address on incusbr0, `curl -sI https://example.com` works, and these all fail: the Host's
+//     sshd on the bridge address, `curl 172.17.0.1:3000` (a published Docker port), and ping to
+//     a second VM. `sudo iptables -S DOCKER-USER` shows the -i incusbr0 rule.
+//
 //  1. Build and start the daemon on the Host as root, with a hand-written config:
 //
 //     go build -o /tmp/boxcrate ./cmd/boxcrate
@@ -55,6 +70,7 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
+	"github.com/ianmurrays/boxcrate/internal/setup"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
 )
@@ -317,6 +333,27 @@ func TestRealHost(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRealHostSetup checks that setup has nothing left to do on a Host it prepared. Run as root:
+// sudo go test -tags realhost -count=1 -v -run RealHostSetup ./internal/e2e
+func TestRealHostSetup(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to read UFW rules")
+	}
+	f, err := setup.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Binary = "/usr/local/bin/boxcrate" // the test binary is not the installed one
+	steps, notes, err := setup.Plan(f, setup.Options{PoolGiB: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("notes: %q", notes)
+	for _, s := range steps {
+		t.Errorf("setup would still: %s", s.Title)
+	}
 }
 
 // incusExec runs argv in the VM with the incus CLI, retrying until the VM's agent answers.
