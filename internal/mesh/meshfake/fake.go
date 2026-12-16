@@ -1,0 +1,93 @@
+// Package meshfake is an in-memory mesh.Mesh for tests: each listener is a loopback TCP listener.
+package meshfake
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"sort"
+	"sync"
+
+	"github.com/ianmurrays/boxcrate/internal/mesh"
+)
+
+// Mesh records its devices and hands out loopback listeners.
+type Mesh struct {
+	name    string
+	mu      sync.Mutex
+	devices map[string]*Device
+}
+
+func New(name string) *Mesh { return &Mesh{name: name, devices: map[string]*Device{}} }
+
+func (m *Mesh) Name() string { return m.name }
+
+func (m *Mesh) AddDevice(_ context.Context, name string) (mesh.Device, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.devices[name]; ok {
+		return nil, fmt.Errorf("%s: device %q already exists", m.name, name)
+	}
+	d := &Device{m: m, name: name, listeners: map[string]net.Listener{}}
+	m.devices[name] = d
+	return d, nil
+}
+
+// Devices returns the names of the devices currently on the Mesh.
+func (m *Mesh) Devices() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for n := range m.devices {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Addr returns the real address of the listener a device opened on addr, such as ":22".
+func (m *Mesh) Addr(device, addr string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.devices[device]
+	if !ok {
+		return ""
+	}
+	ln, ok := d.listeners[addr]
+	if !ok {
+		return ""
+	}
+	return ln.Addr().String()
+}
+
+// Device is a fake Mesh Device.
+type Device struct {
+	m         *Mesh
+	name      string
+	listeners map[string]net.Listener // guarded by m.mu
+}
+
+func (d *Device) Name() string { return d.name }
+
+func (d *Device) Listen(network, addr string) (net.Listener, error) {
+	ln, err := net.Listen(network, "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	d.m.mu.Lock()
+	defer d.m.mu.Unlock()
+	d.listeners[addr] = ln
+	return ln, nil
+}
+
+func (d *Device) Close() error {
+	d.m.mu.Lock()
+	defer d.m.mu.Unlock()
+	for _, ln := range d.listeners {
+		ln.Close()
+	}
+	delete(d.m.devices, d.name)
+	return nil
+}
+
+func (d *Device) Remove(context.Context) error { return d.Close() }

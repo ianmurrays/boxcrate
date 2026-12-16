@@ -1,0 +1,27 @@
+// Package mesh defines a Mesh: a private network on which the daemon runs Mesh Devices.
+package mesh
+
+import (
+	"context"
+	"net"
+)
+
+// Mesh adds Mesh Devices to one private network, such as Tailscale.
+type Mesh interface {
+	// Name is the Mesh's kind, such as "tailscale".
+	Name() string
+	// AddDevice joins a Mesh Device that asks for the given name.
+	AddDevice(ctx context.Context, name string) (Device, error)
+}
+
+// Device is one Mesh Device run by the daemon.
+type Device interface {
+	// Name is the device's real name on the Mesh, which can differ from the one asked for.
+	Name() string
+	// Listen opens a listener on the device, such as ("tcp", ":22").
+	Listen(network, addr string) (net.Listener, error)
+	// Close stops the device and keeps its state, so a restart rejoins as the same device.
+	Close() error
+	// Remove deletes the device from the Mesh and drops its state.
+	Remove(ctx context.Context) error
+}

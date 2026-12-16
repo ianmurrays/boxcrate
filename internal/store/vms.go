@@ -1,0 +1,62 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+)
+
+// VM is a VM boxcrate created. Only VMs in the store are boxcrate's to list or remove.
+type VM struct {
+	Name string
+}
+
+// AddVM records a new VM. It returns ErrExists if the name is taken.
+func (s *Store) AddVM(ctx context.Context, v VM) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO vms (name) VALUES (?)`, v.Name)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return ErrExists
+	}
+	return err
+}
+
+// VM returns one VM, or ErrNotFound.
+func (s *Store) VM(ctx context.Context, name string) (VM, error) {
+	var v VM
+	err := s.db.QueryRowContext(ctx, `SELECT name FROM vms WHERE name = ?`, name).Scan(&v.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return VM{}, ErrNotFound
+	}
+	return v, err
+}
+
+// VMs returns every VM, by name.
+func (s *Store) VMs(ctx context.Context) ([]VM, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name FROM vms ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VM
+	for rows.Next() {
+		var v VM
+		if err := rows.Scan(&v.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// DeleteVM removes a VM, or returns ErrNotFound.
+func (s *Store) DeleteVM(ctx context.Context, name string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM vms WHERE name = ?`, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

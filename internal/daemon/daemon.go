@@ -1,0 +1,77 @@
+// Package daemon wires the store, the VM backend and the Meshes into a running Lobby.
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/gliderlabs/ssh"
+	gossh "golang.org/x/crypto/ssh"
+
+	"github.com/ianmurrays/boxcrate/internal/lobby"
+	"github.com/ianmurrays/boxcrate/internal/mesh"
+	"github.com/ianmurrays/boxcrate/internal/store"
+	"github.com/ianmurrays/boxcrate/internal/vm"
+)
+
+// LobbyDevice is the name of the Lobby's Mesh Device on every Mesh.
+const LobbyDevice = "boxcrate"
+
+// Options are the daemon's dependencies.
+type Options struct {
+	Store     *store.Store
+	VMs       vm.Backend
+	Meshes    []mesh.Mesh
+	OwnerKeys []gossh.PublicKey
+	HostKey   gossh.Signer
+}
+
+// Daemon is a running boxcrate.
+type Daemon struct {
+	lobby   *lobby.Server
+	devices []mesh.Device
+}
+
+// Start joins the Lobby's Mesh Device on every Mesh and serves the Lobby on its port 22.
+func Start(ctx context.Context, o Options) (*Daemon, error) {
+	if len(o.OwnerKeys) == 0 {
+		return nil, errors.New("no Owner keys configured")
+	}
+	if len(o.Meshes) == 0 {
+		return nil, errors.New("no Mesh enabled")
+	}
+	authorized := func(k ssh.PublicKey) bool {
+		for _, ok := range o.OwnerKeys {
+			if ssh.KeysEqual(k, ok) {
+				return true
+			}
+		}
+		return false
+	}
+	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs})}
+	for _, m := range o.Meshes {
+		dev, err := m.AddDevice(ctx, LobbyDevice)
+		if err != nil {
+			d.Close()
+			return nil, fmt.Errorf("%s: %w", m.Name(), err)
+		}
+		d.devices = append(d.devices, dev)
+		ln, err := dev.Listen("tcp", ":22")
+		if err != nil {
+			d.Close()
+			return nil, fmt.Errorf("%s: listen on %s:22: %w", m.Name(), dev.Name(), err)
+		}
+		go d.lobby.Serve(ln)
+	}
+	return d, nil
+}
+
+// Close stops the Lobby and its Mesh Devices, keeping their state for the next start.
+func (d *Daemon) Close() error {
+	err := d.lobby.Close()
+	for _, dev := range d.devices {
+		err = errors.Join(err, dev.Close())
+	}
+	return err
+}
