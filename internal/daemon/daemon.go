@@ -25,6 +25,8 @@ type Options struct {
 	Meshes    []mesh.Mesh
 	OwnerKeys []gossh.PublicKey
 	HostKey   gossh.Signer
+	// VMKey is the key the Lobby logs in to each VM's sshd with, as ubuntu.
+	VMKey gossh.Signer
 }
 
 // Daemon is a running boxcrate.
@@ -49,7 +51,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		}
 		return false
 	}
-	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs})}
+	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey})}
 	for _, m := range o.Meshes {
 		dev, err := m.AddDevice(ctx, LobbyDevice)
 		if err != nil {

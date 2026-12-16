@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
 
@@ -14,6 +16,7 @@ import (
 type Backend struct {
 	mu  sync.Mutex
 	vms map[string]string // name -> state
+	ssh map[string]sshd   // name -> the VM's fake sshd
 
 	// FailCreate, when set, makes Create return it without creating the VM.
 	FailCreate error
@@ -21,7 +24,32 @@ type Backend struct {
 	FailAfterCreate error
 }
 
-func New() *Backend { return &Backend{vms: map[string]string{}} }
+type sshd struct {
+	addr    string
+	hostKey gossh.PublicKey
+}
+
+func New() *Backend { return &Backend{vms: map[string]string{}, ssh: map[string]sshd{}} }
+
+// ServeSSH makes SSH report addr and hostKey as the VM's sshd.
+func (b *Backend) ServeSSH(name, addr string, hostKey gossh.PublicKey) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ssh[name] = sshd{addr, hostKey}
+}
+
+func (b *Backend) SSH(_ context.Context, name string) (string, gossh.PublicKey, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.vms[name]; !ok {
+		return "", nil, vm.ErrNotFound
+	}
+	d, ok := b.ssh[name]
+	if !ok {
+		return "", nil, fmt.Errorf("vm %q has no sshd", name)
+	}
+	return d.addr, d.hostKey, nil
+}
 
 // Put adds a VM directly, as if something other than boxcrate made it.
 func (b *Backend) Put(name, state string) {

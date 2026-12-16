@@ -27,6 +27,10 @@
 //     (sg incus-admin -c 'go test ...'). Set BOXCRATE_NO_INCUS=1 to skip those checks when running
 //     from another machine.
 //
+//     The VM steps need BOXCRATE_LOBBY to be a host name only (no user@), and scp and rsync on
+//     the PATH. Also check by hand once: `ssh -L 8080:localhost:8000 <vm>@boxcrate` reaches a
+//     server in the VM, `rsync -a dir <vm>@boxcrate:` works, and window resizing in `ssh <vm>@boxcrate`.
+//
 //  3. Check by eye: `ssh <host>` still reaches the Host's own sshd, and `tailscale status` shows
 //     the device boxcrate. Stop the daemon with Ctrl-C; the Lobby device is ephemeral.
 //
@@ -44,6 +48,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ianmurrays/boxcrate/internal/vm"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
@@ -133,6 +138,60 @@ func TestRealHost(t *testing.T) {
 			}
 		}
 		t.Fatalf("%s not running in ls: %+v", name, got)
+	})
+
+	t.Run("ssh into the vm", func(t *testing.T) {
+		dest := name + "@" + lobby()
+		run := func(name string, argv ...string) (string, string, error) {
+			var out, errb bytes.Buffer
+			cmd := exec.Command(name, argv...)
+			cmd.Stdout, cmd.Stderr = &out, &errb
+			err := cmd.Run()
+			t.Logf("%s %s: exit %v\nstdout: %s\nstderr: %s", name, strings.Join(argv, " "), err, out.String(), errb.String())
+			return out.String(), errb.String(), err
+		}
+		opts := []string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"}
+		// cloud-init installs sshd on first boot; give it a few minutes.
+		deadline := time.Now().Add(5 * time.Minute)
+		for {
+			if _, _, err := run("ssh", append(opts, dest, "true")...); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the vm's sshd never came up")
+			}
+			time.Sleep(10 * time.Second)
+		}
+
+		out, errOut, err := run("ssh", append(opts, dest, "echo out; echo err >&2; exit 3")...)
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 3 || out != "out\n" || !strings.Contains(errOut, "err") {
+			t.Errorf("command: %v", err)
+		}
+
+		// A shell with a PTY: ssh -tt allocates one even though stdin is not a terminal.
+		cmd := exec.Command("ssh", append(opts, "-tt", dest)...)
+		cmd.Stdin = strings.NewReader("tty; whoami; exit\n")
+		b, err := cmd.CombinedOutput()
+		t.Logf("shell: %v\n%s", err, b)
+		if err != nil || !strings.Contains(string(b), "/dev/pts/") || !strings.Contains(string(b), "ubuntu") {
+			t.Errorf("shell: %v", err)
+		}
+
+		dir := t.TempDir()
+		src, back := filepath.Join(dir, "up"), filepath.Join(dir, "down")
+		if err := os.WriteFile(src, []byte("boxcrate scp\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := run("scp", append(opts, src, dest+":/tmp/up")...); err != nil {
+			t.Fatalf("scp up: %v", err)
+		}
+		if _, _, err := run("scp", append(opts, dest+":/tmp/up", back)...); err != nil {
+			t.Fatalf("scp down: %v", err)
+		}
+		if b, _ := os.ReadFile(back); string(b) != "boxcrate scp\n" {
+			t.Errorf("scp round trip: %q", b)
+		}
 	})
 
 	t.Run("rm", func(t *testing.T) {

@@ -4,6 +4,8 @@ package vm
 import (
 	"context"
 	"errors"
+
+	gossh "golang.org/x/crypto/ssh"
 )
 
 // ErrNotFound means the backend has no VM of that name.
@@ -28,4 +30,7 @@ type Backend interface {
 	State(ctx context.Context, name string) (string, error)
 	// Delete stops and deletes the VM. A missing VM is not an error.
 	Delete(ctx context.Context, name string) error
+	// SSH returns the host:port of a running VM's sshd and the sshd's host key, so the Lobby can
+	// pass `<vm>@boxcrate` sessions through as the user ubuntu.
+	SSH(ctx context.Context, name string) (addr string, hostKey gossh.PublicKey, err error)
 }

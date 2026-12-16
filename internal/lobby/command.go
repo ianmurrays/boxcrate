@@ -7,6 +7,8 @@ import (
 	"io"
 	"sort"
 
+	gossh "golang.org/x/crypto/ssh"
+
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm"
 )
@@ -41,6 +43,7 @@ func sortedCommands() []Command {
 type Deps struct {
 	Store *store.Store
 	VMs   vm.Backend
+	VMKey gossh.Signer // logs in to VMs for `<vm>@boxcrate`
 }
 
 // Call is one run of a command.
