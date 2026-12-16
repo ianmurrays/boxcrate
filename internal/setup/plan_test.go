@@ -51,7 +51,7 @@ const wantDaemonUnit = `[Unit]
 Description=boxcrate
 After=network-online.target incus.service
 Wants=network-online.target
-StartLimitIntervalSec=600
+StartLimitIntervalSec=1800
 StartLimitBurst=5
 
 [Service]

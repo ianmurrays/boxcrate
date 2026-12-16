@@ -62,7 +62,7 @@ func runSetup(args []string) (err error) {
 	deps := setup.MeshDeps{NetBird: func(url, token string) setup.NetBirdAPI { return setup.NewNetBird(url, token) }}
 	// A setup key exists only in what NetBird returned at creation: say so if it isn't saved.
 	defer func() {
-		if _, saved, _ := setup.Current(); err != nil && sec.NetBirdSetupKey != oldKey && saved.NetBirdSetupKey != sec.NetBirdSetupKey {
+		if _, saved, _ := setup.Current(); err != nil && sec.NetBirdSetupKey != "" && sec.NetBirdSetupKey != oldKey && saved.NetBirdSetupKey != sec.NetBirdSetupKey {
 			fmt.Println("The NetBird setup key boxcrate created was not saved: delete it in the NetBird dashboard under Setup Keys.")
 		}
 	}()

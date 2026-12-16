@@ -237,14 +237,15 @@ WantedBy=docker.service
 `, Bridge, rule, rule, rule)
 }
 
-// daemonUnit restarts the daemon on failure, but five failed starts in ten minutes, such as when no
-// Mesh works, leave the unit failed instead of restarting it forever.
+// daemonUnit restarts the daemon on failure, but five failed starts in 30 minutes, such as when no
+// Mesh works, leave the unit failed instead of restarting it forever. A start can take two minutes
+// per Mesh before it fails (AddDevice's timeout), so five of them fit in the window with two Meshes.
 func daemonUnit(binary string) string {
 	return fmt.Sprintf(`[Unit]
 Description=boxcrate
 After=network-online.target incus.service
 Wants=network-online.target
-StartLimitIntervalSec=600
+StartLimitIntervalSec=1800
 StartLimitBurst=5
 
 [Service]
