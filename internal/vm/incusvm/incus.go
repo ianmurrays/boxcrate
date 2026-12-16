@@ -1,6 +1,7 @@
 // Package incusvm is the VM backend on Incus.
 //
-// It is tested only by the real-Host check (internal/e2e, build tag realhost).
+// It is tested by the real-Host check (internal/e2e, build tag realhost); only its In-VM dialer
+// has unit tests.
 package incusvm
 
 import (

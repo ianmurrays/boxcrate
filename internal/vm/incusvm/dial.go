@@ -12,13 +12,14 @@ import (
 
 // Dial connects to port inside the VM through its sshd (see sshDialer), which also reaches
 // servers bound to 127.0.0.1. When sshd can't be reached, such as while cloud-init is still
-// installing it on first boot, it dials the VM's bridge address, which reaches servers on 0.0.0.0.
+// installing it on first boot, or refuses to forward, it dials the VM's bridge address, which
+// reaches servers on 0.0.0.0.
 func (b *Backend) Dial(ctx context.Context, name string, port int) (net.Conn, error) {
 	b.tunnelOnce.Do(func() { b.tunnel = &sshDialer{key: b.SSHKey, sshd: b.SSH} })
 	conn, err := b.tunnel.dial(ctx, name, port)
 	var oce *gossh.OpenChannelError
-	if err == nil || errors.As(err, &oce) || ctx.Err() != nil {
-		return conn, err
+	if err == nil || errors.As(err, &oce) && oce.Reason == gossh.ConnectionFailed || ctx.Err() != nil {
+		return conn, err // sshd dialed and nothing listens there
 	}
 	ip, ipErr := b.ip(name)
 	if ipErr != nil {

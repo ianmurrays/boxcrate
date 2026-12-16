@@ -273,11 +273,11 @@ func TestRealHost(t *testing.T) {
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			status, body = resp.StatusCode, string(b)
-			if strings.Contains(body, "connection refused") {
+			if strings.Contains(strings.ToLower(body), "connection refused") {
 				break
 			}
 		}
-		if status != http.StatusBadGateway || !strings.Contains(body, "connection refused") {
+		if status != http.StatusBadGateway || !strings.Contains(strings.ToLower(body), "connection refused") {
 			t.Fatalf("%s: %d %q", netbirdURL, status, body)
 		}
 	})
