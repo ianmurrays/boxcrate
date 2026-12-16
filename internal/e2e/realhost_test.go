@@ -30,6 +30,9 @@
 //     The VM steps need BOXCRATE_LOBBY to be a host name only (no user@), and scp and rsync on
 //     the PATH. Also check by hand once: `ssh -L 8080:localhost:8000 <vm>@boxcrate` reaches a
 //     server in the VM, `rsync -a dir <vm>@boxcrate:` works, and window resizing in `ssh <vm>@boxcrate`.
+//     The power steps write a file in the VM with the incus CLI, so they also need the Incus socket.
+//     The Host-reboot step restarts incus-startup.service with sudo -n, which stops and restarts
+//     every instance on the Host, like a reboot: it runs only with BOXCRATE_RESTART_INCUS=1.
 //
 //  3. Check by eye: `ssh <host>` still reaches the Host's own sshd, and `tailscale status` shows
 //     the device boxcrate. Stop the daemon with Ctrl-C; the Lobby device is ephemeral.
@@ -230,6 +233,76 @@ func TestRealHost(t *testing.T) {
 		}
 	})
 
+	t.Run("power", func(t *testing.T) {
+		if incus == nil {
+			t.Skip("needs the Incus socket")
+		}
+		power := func(cmd, want string) {
+			t.Helper()
+			out, _, err := realSSH(t, nil, cmd, name, "--json")
+			var got struct{ Name, State string }
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.State != want {
+				t.Fatalf("%s --json: %q, %v", cmd, out, err)
+			}
+			if st, err := incus.State(t.Context(), name); err != nil || st != want {
+				t.Fatalf("after %s: incus state %q, %v", cmd, st, err)
+			}
+		}
+		incusExec(t, name, "sh", "-c", "echo kept > /root/boxcrate-power")
+		power("stop", vm.Stopped)
+		power("stop", vm.Stopped) // stopping a stopped VM is not an error
+		power("start", vm.Running)
+		if out := incusExec(t, name, "cat", "/root/boxcrate-power"); strings.TrimSpace(out) != "kept" {
+			t.Fatalf("file after stop and start: %q", out)
+		}
+		power("restart", vm.Running)
+		_, stderr, err := realSSH(t, nil, "stop", "no-such-vm-"+name)
+		if err == nil || !strings.Contains(stderr, "no vm") {
+			t.Fatalf("stop on an unknown VM: %v, %q", err, stderr)
+		}
+	})
+
+	t.Run("host reboot", func(t *testing.T) {
+		if incus == nil || os.Getenv("BOXCRATE_RESTART_INCUS") != "1" {
+			t.Skip("set BOXCRATE_RESTART_INCUS=1 to restart every Incus instance on the Host (uses sudo -n)")
+		}
+		// A second VM, stopped by the Owner, must stay stopped while the running one comes back.
+		stopped := name + "-b"
+		t.Cleanup(func() { realSSH(t, nil, "rm", stopped) })
+		if _, _, err := realSSH(t, nil, "new", stopped); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := realSSH(t, nil, "stop", stopped); err != nil {
+			t.Fatal(err)
+		}
+		bootID := func() string { return strings.TrimSpace(incusExec(t, name, "cat", "/proc/sys/kernel/random/boot_id")) }
+		before := bootID()
+		// incus-startup's stop runs `incusd shutdown`, which stops every instance but records a running
+		// one as running, as a Host shutdown does. Its start (`incusd activateifneeded`) brings Incus
+		// back, which starts the instances whose last state was running and boot.autostart is unset.
+		if out, err := exec.Command("sudo", "-n", "systemctl", "restart", "incus-startup.service").CombinedOutput(); err != nil {
+			t.Fatalf("sudo -n systemctl restart incus-startup: %v\n%s", err, out)
+		}
+		if after := bootID(); after == before { // incusExec waits until the VM's agent is back
+			t.Fatalf("%s did not reboot: boot_id %s unchanged", name, after)
+		}
+		out, _, err := realSSH(t, nil, "ls", "--json")
+		var list []struct{ Name, State string }
+		if err != nil || json.Unmarshal([]byte(out), &list) != nil {
+			t.Fatalf("ls --json: %q, %v", out, err)
+		}
+		want := map[string]string{name: vm.Running, stopped: vm.Stopped}
+		for _, v := range list {
+			if w, ok := want[v.Name]; ok && v.State != w {
+				t.Errorf("after the Incus restart %s is %s, want %s", v.Name, v.State, w)
+			}
+			delete(want, v.Name)
+		}
+		if len(want) != 0 {
+			t.Errorf("not in ls: %v", want)
+		}
+	})
+
 	t.Run("rm", func(t *testing.T) {
 		if _, _, err := realSSH(t, nil, "rm", name); err != nil {
 			t.Fatal(err)
@@ -244,4 +317,18 @@ func TestRealHost(t *testing.T) {
 			}
 		}
 	})
+}
+
+// incusExec runs argv in the VM with the incus CLI, retrying until the VM's agent answers.
+func incusExec(t *testing.T, name string, argv ...string) string {
+	t.Helper()
+	var out []byte
+	var err error
+	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+		if out, err = exec.Command("incus", append([]string{"exec", name, "--"}, argv...)...).CombinedOutput(); err == nil {
+			return string(out)
+		}
+	}
+	t.Fatalf("incus exec %s %v: %v\n%s", name, argv, err, out)
+	return ""
 }
