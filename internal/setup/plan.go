@@ -30,6 +30,7 @@ type Facts struct {
 	Used         []netip.Prefix               // routes and Docker networks
 	Uplink       string                       // device of the default route
 	UFW          bool                         // ufw is installed
+	UFWInactive  bool                         // ufw is installed but not enabled
 	UFWAdded     string                       // output of `ufw show added`
 	Docker       bool                         // docker is installed
 	Files        map[string]string            // unit path -> current content ("" if missing)
@@ -93,6 +94,9 @@ func Plan(f Facts, o Options) (steps []Step, notes []string, err error) {
 		if missing != nil {
 			steps = append(steps, Step{Title: fmt.Sprintf("Let VMs on %s use DHCP and DNS, and reach the internet through %s", Bridge, f.Uplink), Commands: missing})
 		}
+		if f.UFWInactive {
+			notes = append(notes, "UFW is inactive: the rules are added but do nothing until `ufw enable`. Until then VMs can reach the Host's own services.")
+		}
 	} else {
 		notes = append(notes, "UFW is not installed: no firewall rules added. VMs can reach the Host's own services.")
 	}
@@ -131,7 +135,9 @@ func incusStep(f Facts, o Options) (*Step, error) {
 		return nil, nil
 	}
 	var b strings.Builder
+	var parts []string
 	if !f.Pool {
+		parts = append(parts, fmt.Sprintf("create the storage pool %s (%d GiB)", Pool, o.PoolGiB))
 		fmt.Fprintf(&b, "storage_pools:\n- name: %s\n  driver: btrfs\n  config:\n    size: %dGiB\n", Pool, o.PoolGiB)
 	}
 	if !f.Bridge {
@@ -139,14 +145,16 @@ func incusStep(f Facts, o Options) (*Step, error) {
 		if err != nil {
 			return nil, err
 		}
+		parts = append(parts, fmt.Sprintf("create the bridge %s on %s", Bridge, subnet))
 		fmt.Fprintf(&b, "networks:\n- name: %s\n  type: bridge\n  config:\n    ipv4.address: %s/24\n    ipv4.nat: \"true\"\n    ipv6.address: none\n", Bridge, subnet.Addr().Next())
 	}
 	if !profileOK {
+		parts = append(parts, "put eth0 and root in the default profile")
 		// security.port_isolation keeps VMs on the bridge from reaching each other.
 		fmt.Fprintf(&b, "profiles:\n- name: default\n  devices:\n    eth0:\n      type: nic\n      name: eth0\n      network: %s\n      security.port_isolation: \"true\"\n    root:\n      type: disk\n      path: /\n      pool: %s\n", Bridge, Pool)
 	}
 	return &Step{
-		Title:    "Create the storage pool, the bridge and the default profile",
+		Title:    "Incus: " + strings.Join(parts, ", "),
 		Commands: []Command{{Args: []string{"incus", "admin", "init", "--preseed"}, Stdin: b.String()}},
 	}, nil
 }

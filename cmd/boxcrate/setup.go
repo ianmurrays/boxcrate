@@ -27,6 +27,10 @@ func runSetup(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Refuse (no KVM, no free subnet) before asking anything.
+	if _, _, err := setup.Plan(f, setup.Options{PoolGiB: 1}); err != nil {
+		return err
+	}
 	in := bufio.NewReader(os.Stdin)
 	if !f.Pool && *poolGiB == 0 {
 		fmt.Printf("Size of the storage pool %q in GiB, a loop file under /var/lib/incus [100]: ", setup.Pool)

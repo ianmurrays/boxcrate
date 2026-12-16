@@ -13,6 +13,8 @@
 //     It must refuse on a machine without /dev/kvm, pick a 10.x.y.0/24 that `ip route` and
 //     `docker network inspect` don't already use, and end with "The Host is set up". Then:
 //     - `sudo boxcrate setup` again prints "nothing to change"; TestRealHostSetup checks the same.
+//     - Setup enables the boxcrate unit. Once the config from step 1 exists, start it with
+//     `sudo systemctl start boxcrate` instead of running the daemon by hand in step 1.
 //     - Reboot the Host, start the daemon, and from a VM (`incus exec <vm> -- bash`): it has an
 //     address on incusbr0, `curl -sI https://example.com` works, and these all fail: the Host's
 //     sshd on the bridge address, `curl 172.17.0.1:3000` (a published Docker port), and ping to

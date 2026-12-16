@@ -80,6 +80,11 @@ func Gather() (Facts, error) {
 		if f.UFWAdded, err = output("ufw", "show", "added"); err != nil {
 			return f, err
 		}
+		status, err := output("ufw", "status")
+		if err != nil {
+			return f, err
+		}
+		f.UFWInactive = strings.Contains(status, "Status: inactive")
 	}
 
 	for _, path := range []string{DockerUserUnitPath, DaemonUnitPath} {

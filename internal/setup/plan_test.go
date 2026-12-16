@@ -126,7 +126,7 @@ func TestPlanOnAFreshHost(t *testing.T) {
 	}
 	want := []string{
 		"Install Incus",
-		"Create the storage pool, the bridge and the default profile",
+		"Incus: create the storage pool default (100 GiB), create the bridge incusbr0 on 10.163.42.0/24, put eth0 and root in the default profile",
 		"Let VMs on incusbr0 use DHCP and DNS, and reach the internet through enp41s0",
 		"Keep VMs on incusbr0 away from Docker, also after a reboot",
 		"Install and start the boxcrate daemon",
@@ -195,8 +195,8 @@ func TestPlanKeepsAnExistingBridgeAndPool(t *testing.T) {
 	f := setUpHost()
 	f.Profile = map[string]map[string]string{} // fresh Incus: the default profile has no devices
 	steps, _, err := Plan(f, opts)
-	if err != nil || len(steps) != 1 {
-		t.Fatalf("want one step, got %q, %v", titles(steps), err)
+	if err != nil || len(steps) != 1 || steps[0].Title != "Incus: put eth0 and root in the default profile" {
+		t.Fatalf("want one profile step, got %q, %v", titles(steps), err)
 	}
 	in := steps[0].Commands[0].Stdin
 	if strings.Contains(in, "storage_pools") || strings.Contains(in, "networks") || !strings.Contains(in, "profiles:") {
@@ -263,5 +263,14 @@ func TestPlanEnablesButDoesNotStartTheDaemonWithoutAConfig(t *testing.T) {
 	f.Config, f.Active["boxcrate.service"] = false, false
 	if steps, _, _ := Plan(f, opts); len(steps) != 0 {
 		t.Fatalf("want no steps, got %q", titles(steps))
+	}
+}
+
+func TestPlanWarnsWhenUFWIsInactive(t *testing.T) {
+	f := setUpHost()
+	f.UFWInactive = true
+	_, notes, _ := Plan(f, opts)
+	if !strings.Contains(strings.Join(notes, "\n"), "UFW is inactive") {
+		t.Fatalf("notes: %q", notes)
 	}
 }
