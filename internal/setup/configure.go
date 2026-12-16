@@ -239,7 +239,7 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 	}
 
 	if sec.NetBirdSetupKey == "" {
-		fmt.Fprintf(p.Out, "\nboxcrate needs its own setup key: reusable, ephemeral (devices of removed VMs disappear), never expiring, with auto-group %s.\n  POST /api/setup-keys {\"name\": \"boxcrate\", \"type\": \"reusable\", \"ephemeral\": true, \"expires_in\": 0, \"usage_limit\": 0, \"auto_groups\": [%q]}\n", NetBirdGroup, group)
+		fmt.Fprintf(p.Out, "\nboxcrate needs its own setup key: reusable, ephemeral (Mesh Devices of removed VMs disappear), never expiring, with auto-group %s.\n  POST /api/setup-keys {\"name\": \"boxcrate\", \"type\": \"reusable\", \"ephemeral\": true, \"expires_in\": 0, \"usage_limit\": 0, \"auto_groups\": [%q]}\n", NetBirdGroup, group)
 		if ok, err := p.Yes("Create it?", false); err != nil {
 			return err
 		} else if !ok {
@@ -255,7 +255,7 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 		return fmt.Errorf("NetBird account settings: %w", err)
 	}
 	if !rejects {
-		fmt.Fprint(p.Out, "\nNetBird gives every ephemeral peer a name with an IP suffix (vm1-212-243) unless the account setting\n"+
+		fmt.Fprint(p.Out, "\nNetBird gives each of boxcrate's Mesh Devices a name with an IP suffix (vm1-212-243) unless the account setting\n"+
 			"peer_hostname_collision_rejected is on. With it on, a taken name fails instead.\n"+
 			"This is account-wide: it changes how every peer in your NetBird account registers, not only boxcrate's.\n"+
 			"  PUT /api/accounts/{id} with settings.peer_hostname_collision_rejected = true\n")
@@ -266,7 +266,7 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 				return fmt.Errorf("NetBird account settings: %w", err)
 			}
 		} else {
-			p.warn("left off: `new` will fail on NetBird, because every VM's device gets a suffixed name.")
+			p.warn("left off: `new` will fail on NetBird, because every VM's Mesh Device gets a suffixed name.")
 		}
 	}
 
@@ -289,7 +289,7 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 		return err
 	}
 	if sec.NetBirdPreSharedKey != "" {
-		p.warn("setup can't check the pre-shared key. If it is wrong, your devices can't complete a WireGuard handshake with VM devices.")
+		p.warn("setup can't check the pre-shared key. If it is wrong, your devices can't complete a WireGuard handshake with VMs' Mesh Devices.")
 	}
 	cfg.NetBird.ProxyDomain, err = p.Ask("NetBird proxy domain for VMs' HTTPS URLs (Enter for none)", cfg.NetBird.ProxyDomain)
 	return err
