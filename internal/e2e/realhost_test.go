@@ -18,7 +18,12 @@
 //     - Reboot the Host, start the daemon, and from a VM (`incus exec <vm> -- bash`): it has an
 //     address on incusbr0, `curl -sI https://example.com` works, and these all fail: the Host's
 //     sshd on the bridge address, `curl 172.17.0.1:3000` (a published Docker port), and ping to
-//     a second VM. `sudo iptables -S DOCKER-USER` shows the -i incusbr0 rule.
+//     a second VM. `sudo iptables -S DOCKER-USER` shows the -i incusbr0 rule. Private ranges fail
+//     too: a machine on the Host's LAN (192.168.x or 10.x), the Host's Tailscale address
+//     (100.64/10), and `curl -m 3 169.254.169.254`. `sudo ufw show added` lists five
+//     "ufw route deny in on incusbr0 to ..." rules, and a second setup adds none.
+//     - Stop the daemon's Meshes (a wrong secret for every Mesh) and start it: after five failed
+//     starts `systemctl status boxcrate` shows the unit failed, not restarting.
 //
 //  1. Build and start the daemon on the Host as root, with a hand-written config:
 //
@@ -55,7 +60,13 @@
 //     in to NetBird, and see the VM's proxied port (`python3 -m http.server 8000` in the VM);
 //     its headers show X-Forwarded-Proto https. `ssh boxcrate share port <vm> 3000` switches it.
 //     Restart the daemon: the dashboard's Reverse Proxy page still has one service for the VM.
-//     After `rm`, the service is gone from that page.
+//     After `rm`, the service is gone from that page. With a VM that has a service, set
+//     "netbird": {"enabled": false} and restart: the service is gone from that page too.
+//     - Funnel X-Forwarded-For: with a public VM serving its headers on port 8000, fetch its
+//     Public URL from a phone off the tailnet: X-Forwarded-For is the phone's public address,
+//     not a Tailscale relay's.
+//     - Mesh state: rm a VM while NetBird is down, restart with NetBird working: no
+//     /var/lib/boxcrate/nb/<vm>.json or ts/<vm> is left for it.
 //
 //  2. From a machine on the tailnet with your key in ssh-agent (the Host itself works too):
 //
