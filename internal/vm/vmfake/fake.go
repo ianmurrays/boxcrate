@@ -4,6 +4,7 @@ package vmfake
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -17,8 +18,11 @@ type Backend struct {
 	mu      sync.Mutex
 	vms     map[string]string // name -> state
 	ssh     map[string]sshd   // name -> the VM's fake sshd
+	specs   map[string]vm.Spec
 	servers map[string]string // "<vm>:<port>" -> address of a dev server, from Serve
 
+	// Images are the images Create accepts besides "" (the default image).
+	Images   []string
 	creates  int
 	restarts map[string]int
 
@@ -33,7 +37,14 @@ type sshd struct {
 	hostKey gossh.PublicKey
 }
 
-func New() *Backend { return &Backend{vms: map[string]string{}, ssh: map[string]sshd{}} }
+func New() *Backend {
+	return &Backend{
+		vms:    map[string]string{},
+		ssh:    map[string]sshd{},
+		specs:  map[string]vm.Spec{},
+		Images: []string{"images:ubuntu/24.04/cloud", "images:debian/12/cloud"},
+	}
+}
 
 // ServeSSH makes SSH report addr and hostKey as the VM's sshd.
 func (b *Backend) ServeSSH(name, addr string, hostKey gossh.PublicKey) {
@@ -74,16 +85,27 @@ func (b *Backend) Names() []string {
 	return out
 }
 
+// Spec returns the Spec a VM was created with.
+func (b *Backend) Spec(name string) vm.Spec {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.specs[name]
+}
+
 func (b *Backend) Create(_ context.Context, s vm.Spec) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.FailCreate != nil {
 		return b.FailCreate
 	}
+	if s.Image != "" && !slices.Contains(b.Images, s.Image) {
+		return fmt.Errorf("%w %q", vm.ErrUnknownImage, s.Image)
+	}
 	if _, ok := b.vms[s.Name]; ok {
 		return fmt.Errorf("instance %q already exists", s.Name) // as Incus does
 	}
 	b.vms[s.Name] = vm.Running
+	b.specs[s.Name] = s
 	b.creates++
 	return b.FailAfterCreate
 }
@@ -102,5 +124,6 @@ func (b *Backend) Delete(_ context.Context, name string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.vms, name)
+	delete(b.specs, name)
 	return nil
 }
