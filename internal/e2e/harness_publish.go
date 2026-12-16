@@ -41,3 +41,12 @@ func (h *H) get(c *http.Client, url string) (int, string) {
 	}
 	return resp.StatusCode, string(b)
 }
+
+// WithNetBirdPublisher makes NetBird the install's Publisher, with NetBird proxy services as in
+// WithNetBirdProxy.
+func WithNetBirdPublisher() Option {
+	return func(h *H, o *daemon.Options) {
+		WithNetBirdProxy()(h, o)
+		o.Publisher = publish.NewNetBird(h.NetBirdAPI, o.Store.NetBirdService)
+	}
+}

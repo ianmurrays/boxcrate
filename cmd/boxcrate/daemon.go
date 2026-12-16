@@ -76,8 +76,11 @@ func runDaemon(args []string) error {
 		proxy = netbird.NewServices(cfg.NetBird.ManagementURL, secrets.NetBirdAdminToken)
 	}
 	var pub publish.Publisher
-	if cfg.Publisher == "tailscale-funnel" {
+	switch cfg.Publisher {
+	case "tailscale-funnel":
 		pub = publish.NewFunnel()
+	case publish.NetBirdName:
+		pub = publish.NewNetBird(proxy, st.NetBirdService)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
