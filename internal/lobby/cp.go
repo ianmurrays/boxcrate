@@ -33,15 +33,16 @@ func runCp(c *Call) error {
 	if err != nil {
 		return err
 	}
-	// The copy's row starts from the source's (size, once stored) but takes only its port from the
-	// rest of the source's settings, so it is private whatever the source's visibility.
-	name, err := c.reserveCopyName(sv, c.Args[1:])
+	// The copy keeps its source's size and port, and nothing else, so it starts private.
+	name, err := c.reserveName(sv, c.Args[1:])
 	if err != nil {
 		return err
 	}
 	// Finish even if the Owner disconnects: Incus keeps copying, and the store must match it.
 	ctx := context.WithoutCancel(c.Ctx)
-	undo := func(err error, more ...error) error { return errors.Join(append(append([]error{err}, more...), c.Store.DeleteVM(ctx, name))...) }
+	undo := func(err error, more ...error) error {
+		return errors.Join(append(append([]error{err}, more...), c.Store.DeleteVM(ctx, name))...)
+	}
 	if err := c.Store.SetPort(ctx, name, port); err != nil {
 		return undo(err)
 	}
@@ -70,32 +71,4 @@ func runCp(c *Call) error {
 			fmt.Fprintf(w, "%s\t%s (port %d; other ports at %s:<3000-9999>)\n", u.Mesh, u.URL, v.Port, u.URL)
 		}
 	})
-}
-
-// reserveCopyName records v in the store under the name in args, or a generated one when args is
-// empty, and returns the name.
-// shortcut: duplicates #6's reserveName; once #6 is merged, call that instead.
-func (c *Call) reserveCopyName(v store.VM, args []string) (string, error) {
-	if len(args) == 1 {
-		v.Name = args[0]
-		if !validName.MatchString(v.Name) {
-			return "", fmt.Errorf("invalid name %q: use 1 to 58 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen", v.Name)
-		}
-		if err := c.Store.AddVM(c.Ctx, v); errors.Is(err, store.ErrExists) {
-			return "", fmt.Errorf("vm %q already exists", v.Name)
-		} else if err != nil {
-			return "", err
-		}
-		return v.Name, nil
-	}
-	for range 20 {
-		v.Name = generateName()
-		if err := c.Store.AddVM(c.Ctx, v); errors.Is(err, store.ErrExists) {
-			continue
-		} else if err != nil {
-			return "", err
-		}
-		return v.Name, nil
-	}
-	return "", errors.New("could not generate a free name; give one: cp <vm> <name>")
 }

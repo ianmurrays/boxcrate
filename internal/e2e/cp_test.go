@@ -14,6 +14,8 @@ import (
 type copyView struct {
 	Name        string `json:"name"`
 	State       string `json:"state"`
+	CPU         int    `json:"cpu"`
+	DiskGiB     int    `json:"disk_gib"`
 	Port        int    `json:"port"`
 	PrivateURLs []struct {
 		Mesh string `json:"mesh"`
@@ -67,9 +69,9 @@ func TestCpGivesTheCopyItsOwnPrivateURL(t *testing.T) {
 	}
 }
 
-func TestCpKeepsTheSourcesPort(t *testing.T) {
+func TestCpKeepsTheSourcesPortAndSize(t *testing.T) {
 	h := Start(t)
-	h.SSH("new", "vm1")
+	h.SSH("new", "vm1", "--cpu", "3", "--disk", "30")
 	h.SSH("share", "port", "vm1", "3000")
 
 	var got copyView
@@ -80,6 +82,9 @@ func TestCpKeepsTheSourcesPort(t *testing.T) {
 	h.SSH("share", "show", "vm2", "--json").JSON(t, &show)
 	if got.Port != 3000 || show.Port != 3000 {
 		t.Errorf("cp port %d, share show port %d", got.Port, show.Port)
+	}
+	if got.CPU != 3 || got.DiskGiB != 30 {
+		t.Errorf("cp --json %+v", got)
 	}
 }
 
