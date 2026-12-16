@@ -45,10 +45,15 @@ func runDaemon(args []string) error {
 		return err
 	}
 	defer st.Close()
+	vmKey, err := daemon.LoadOrCreateHostKey(filepath.Join(cfg.StateDir, "vm_client_key"))
+	if err != nil {
+		return err
+	}
 	vms, err := incusvm.Connect()
 	if err != nil {
 		return err
 	}
+	vms.SSHKey = vmKey.PublicKey()
 
 	var meshes []mesh.Mesh
 	if cfg.Tailscale.Enabled {
@@ -60,7 +65,7 @@ func runDaemon(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey})
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey})
 	if err != nil {
 		return err
 	}

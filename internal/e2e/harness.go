@@ -30,6 +30,7 @@ type H struct {
 	VMs      *vmfake.Backend
 	Mesh     *meshfake.Mesh
 	OwnerKey gossh.Signer
+	VMKey    gossh.Signer // the key boxcrate logs in to VMs with
 
 	opts   daemon.Options // as last started, for Restart
 	daemon *daemon.Daemon
@@ -56,13 +57,14 @@ func TryStart(t *testing.T, opts ...Option) (*H, error) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	h := &H{t: t, VMs: vmfake.New(), Mesh: meshfake.New("tailscale"), OwnerKey: NewKey(t)}
+	h := &H{t: t, VMs: vmfake.New(), Mesh: meshfake.New("tailscale"), OwnerKey: NewKey(t), VMKey: NewKey(t)}
 	o := daemon.Options{
 		Store:     st,
 		VMs:       h.VMs,
 		Meshes:    []mesh.Mesh{h.Mesh},
 		OwnerKeys: []string{AuthorizedLine(h.OwnerKey, "owner@test")},
 		HostKey:   NewKey(t),
+		VMKey:     h.VMKey,
 	}
 	for _, opt := range opts {
 		opt(h, &o)

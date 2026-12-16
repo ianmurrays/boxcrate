@@ -26,6 +26,8 @@ type Options struct {
 	Meshes    []mesh.Mesh
 	OwnerKeys []string // authorized_keys lines; they seed the store when it has no keys
 	HostKey   gossh.Signer
+	// VMKey is the key the Lobby logs in to each VM's sshd with, as ubuntu.
+	VMKey gossh.Signer
 }
 
 // Daemon is a running boxcrate.
@@ -48,7 +50,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		return err == nil && ok
 	}
 	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}}
-	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, Devices: vms})}
+	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms})}
 	for _, m := range o.Meshes {
 		dev, err := m.AddDevice(ctx, LobbyDevice)
 		if err != nil {
