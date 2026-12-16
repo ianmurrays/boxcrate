@@ -26,6 +26,12 @@ type Backend interface {
 	Create(ctx context.Context, s Spec) error
 	// State returns the VM's state, such as Running, or ErrNotFound.
 	State(ctx context.Context, name string) (string, error)
+	// Start starts a stopped VM. Stop shuts a running VM down, keeping its disk. Restart reboots a
+	// running VM, by force so it recovers a stuck one. Each returns ErrNotFound for a missing VM and
+	// an error when the VM is not in the state it acts on.
+	Start(ctx context.Context, name string) error
+	Stop(ctx context.Context, name string) error
+	Restart(ctx context.Context, name string) error
 	// Delete stops and deletes the VM. A missing VM is not an error.
 	Delete(ctx context.Context, name string) error
 }
