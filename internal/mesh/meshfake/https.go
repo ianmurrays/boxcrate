@@ -106,13 +106,18 @@ func (m *Mesh) dial(addr string, pick func(d *Device, port uint16) *mesh.ConnLis
 	if ln == nil {
 		return nil, refused
 	}
-	client, server := net.Pipe()
+	client, server, err := tcpPair()
+	if err != nil {
+		return nil, err
+	}
 	var srv net.Conn = pipeConn{server, int(port)}
 	if !m.plain {
 		srv = tls.Server(srv, &tls.Config{Certificates: []tls.Certificate{m.certificate().cert}})
 	}
 	select {
 	case <-ln.Done():
+		client.Close()
+		server.Close()
 		return nil, refused
 	default:
 	}
@@ -128,3 +133,22 @@ type pipeConn struct {
 
 func (c pipeConn) LocalAddr() net.Addr  { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: c.port} }
 func (c pipeConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000} }
+
+// tcpPair returns both ends of a loopback TCP connection. Unlike net.Pipe it buffers writes, as a
+// Mesh connection does, so a TLS close_notify to a client that isn't reading doesn't block for
+// crypto/tls's 5 s close deadline.
+func tcpPair() (client, server net.Conn, err error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer ln.Close()
+	if client, err = net.Dial("tcp", ln.Addr().String()); err != nil {
+		return nil, nil, err
+	}
+	if server, err = ln.Accept(); err != nil {
+		client.Close()
+		return nil, nil, err
+	}
+	return client, server, nil
+}
