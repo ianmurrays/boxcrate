@@ -28,6 +28,12 @@ func TestSetPublicOpensTheURLToTheInternetAndSetPrivateClosesIt(t *testing.T) {
 	if status, body := h.GetOutside("https://vm1.tailscale.test/hi"); status != 200 || body != "port 8000 /hi" {
 		t.Errorf("outside after set-public: %d %q", status, body)
 	}
+	if r := h.SSH("share", "set-public", "vm1"); r.Exit != 0 {
+		t.Errorf("set-public again: exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+	if status, _ := h.GetOutside("https://vm1.tailscale.test/"); status != 200 {
+		t.Errorf("outside after a second set-public: %d", status)
+	}
 
 	r = h.SSH("share", "set-private", "vm1")
 

@@ -5,7 +5,11 @@ import (
 	"net"
 
 	"tailscale.com/tsnet"
+
+	"github.com/ianmurrays/boxcrate/internal/publish"
 )
+
+var _ publish.Funneler = (*device)(nil)
 
 // ListenFunnel opens the device's :443 to the internet through Tailscale Funnel. FunnelOnly keeps
 // it off the tailnet, where ListenHTTPS already holds :443; tsnet routes Funnel flows only to
