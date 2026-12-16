@@ -23,7 +23,7 @@ type Options struct {
 	Store     *store.Store
 	VMs       vm.Backend
 	Meshes    []mesh.Mesh
-	OwnerKeys []gossh.PublicKey
+	OwnerKeys []string // authorized_keys lines; they seed the store when it has no keys
 	HostKey   gossh.Signer
 }
 
@@ -35,19 +35,15 @@ type Daemon struct {
 
 // Start joins the Lobby's Mesh Device on every Mesh and serves the Lobby on its port 22.
 func Start(ctx context.Context, o Options) (*Daemon, error) {
-	if len(o.OwnerKeys) == 0 {
-		return nil, errors.New("no Owner keys configured")
-	}
 	if len(o.Meshes) == 0 {
 		return nil, errors.New("no Mesh enabled")
 	}
+	if err := seedKeys(ctx, o.Store, o.OwnerKeys); err != nil {
+		return nil, err
+	}
 	authorized := func(k ssh.PublicKey) bool {
-		for _, ok := range o.OwnerKeys {
-			if ssh.KeysEqual(k, ok) {
-				return true
-			}
-		}
-		return false
+		ok, err := o.Store.HasKey(context.Background(), gossh.FingerprintSHA256(k))
+		return err == nil && ok
 	}
 	d := &Daemon{lobby: lobby.New(o.HostKey, authorized, lobby.Deps{Store: o.Store, VMs: o.VMs})}
 	for _, m := range o.Meshes {
@@ -81,4 +77,26 @@ func (d *Daemon) Close() error {
 		err = errors.Join(err, dev.Close())
 	}
 	return err
+}
+
+// seedKeys adds the config's keys to the store on first start, when the store has none.
+// After that the store is the only source: the Owner manages keys with the key command.
+func seedKeys(ctx context.Context, st *store.Store, lines []string) error {
+	keys, err := st.Keys(ctx)
+	if err != nil || len(keys) > 0 {
+		return err
+	}
+	if len(lines) == 0 {
+		return errors.New("no Owner keys configured")
+	}
+	for i, line := range lines {
+		k, err := lobby.ParseKey(line)
+		if err != nil {
+			return fmt.Errorf("owner key %d: %w", i, err)
+		}
+		if err := st.AddKey(ctx, k); err != nil && !errors.Is(err, store.ErrExists) {
+			return err
+		}
+	}
+	return nil
 }
