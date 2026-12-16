@@ -57,15 +57,15 @@ func lobby() string {
 }
 
 // realSSH runs `ssh [opts] <lobby> args...` with the Owner's own ssh setup.
-func realSSH(t *testing.T, opts []string, args ...string) (stdout string, err error) {
+func realSSH(t *testing.T, opts []string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	argv := append(append([]string{"-o", "BatchMode=yes"}, opts...), append([]string{lobby()}, args...)...)
+	argv := append(append([]string{"-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"}, opts...), append([]string{lobby()}, args...)...)
 	var out, errb bytes.Buffer
 	cmd := exec.Command("ssh", argv...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err = cmd.Run()
 	t.Logf("ssh %s: exit %v\nstdout: %s\nstderr: %s", strings.Join(args, " "), err, out.String(), errb.String())
-	return out.String(), err
+	return out.String(), errb.String(), err
 }
 
 func TestRealHost(t *testing.T) {
@@ -83,7 +83,7 @@ func TestRealHost(t *testing.T) {
 	}
 
 	t.Run("help", func(t *testing.T) {
-		out, err := realSSH(t, nil)
+		out, _, err := realSSH(t, nil)
 		if err != nil || !strings.Contains(out, "new <name>") {
 			t.Fatalf("help: %v", err)
 		}
@@ -94,15 +94,16 @@ func TestRealHost(t *testing.T) {
 		if err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).Run(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := realSSH(t, []string{"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-i", key}, "ls"); err == nil {
-			t.Fatal("a stranger's key was accepted")
+		_, stderr, err := realSSH(t, []string{"-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-i", key}, "ls")
+		if err == nil || !strings.Contains(stderr, "Permission denied") {
+			t.Fatalf("want Permission denied for a stranger's key, got %v", err)
 		}
 	})
 
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
-		out, err := realSSH(t, nil, "new", name, "--json")
+		out, _, err := realSSH(t, nil, "new", name, "--json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +119,7 @@ func TestRealHost(t *testing.T) {
 	})
 
 	t.Run("ls", func(t *testing.T) {
-		out, err := realSSH(t, nil, "ls", "--json")
+		out, _, err := realSSH(t, nil, "ls", "--json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,10 +136,10 @@ func TestRealHost(t *testing.T) {
 	})
 
 	t.Run("rm", func(t *testing.T) {
-		if _, err := realSSH(t, nil, "rm", name); err != nil {
+		if _, _, err := realSSH(t, nil, "rm", name); err != nil {
 			t.Fatal(err)
 		}
-		out, _ := realSSH(t, nil, "ls", "--json")
+		out, _, _ := realSSH(t, nil, "ls", "--json")
 		if strings.Contains(out, name) {
 			t.Fatalf("%s still listed", name)
 		}

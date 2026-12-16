@@ -56,6 +56,13 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 			d.Close()
 			return nil, fmt.Errorf("%s: %w", m.Name(), err)
 		}
+		if dev.Name() != LobbyDevice {
+			// Someone else holds the name, so `ssh boxcrate` would not reach this Lobby.
+			// Remove leaves the other device alone and deletes only the one we just joined.
+			rerr := dev.Remove(ctx)
+			d.Close()
+			return nil, errors.Join(fmt.Errorf("%s: the Lobby joined as %q, not %q: the name is taken; remove the other device and restart", m.Name(), dev.Name(), LobbyDevice), rerr)
+		}
 		d.devices = append(d.devices, dev)
 		ln, err := dev.Listen("tcp", ":22")
 		if err != nil {

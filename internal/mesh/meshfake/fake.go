@@ -16,15 +16,29 @@ type Mesh struct {
 	name    string
 	mu      sync.Mutex
 	devices map[string]*Device
+	taken   map[string]bool
 }
 
-func New(name string) *Mesh { return &Mesh{name: name, devices: map[string]*Device{}} }
+func New(name string) *Mesh {
+	return &Mesh{name: name, devices: map[string]*Device{}, taken: map[string]bool{}}
+}
+
+// Taken marks a name as held by someone else, so a device asking for it gets "<name>-1",
+// as Tailscale does.
+func (m *Mesh) Taken(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.taken[name] = true
+}
 
 func (m *Mesh) Name() string { return m.name }
 
 func (m *Mesh) AddDevice(_ context.Context, name string) (mesh.Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.taken[name] {
+		name += "-1"
+	}
 	if _, ok := m.devices[name]; ok {
 		return nil, fmt.Errorf("%s: device %q already exists", m.name, name)
 	}
@@ -68,6 +82,8 @@ type Device struct {
 }
 
 func (d *Device) Name() string { return d.name }
+
+func (d *Device) FQDN() string { return d.name + "." + d.m.name + ".test" }
 
 func (d *Device) Listen(network, addr string) (net.Listener, error) {
 	ln, err := net.Listen(network, "127.0.0.1:0")

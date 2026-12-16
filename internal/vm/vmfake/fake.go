@@ -3,6 +3,7 @@ package vmfake
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"sync"
 
@@ -14,8 +15,10 @@ type Backend struct {
 	mu  sync.Mutex
 	vms map[string]string // name -> state
 
-	// FailCreate, when set, makes Create return it.
+	// FailCreate, when set, makes Create return it without creating the VM.
 	FailCreate error
+	// FailAfterCreate, when set, makes Create create the VM and then return it, like a failed start.
+	FailAfterCreate error
 }
 
 func New() *Backend { return &Backend{vms: map[string]string{}} }
@@ -45,8 +48,11 @@ func (b *Backend) Create(_ context.Context, s vm.Spec) error {
 	if b.FailCreate != nil {
 		return b.FailCreate
 	}
+	if _, ok := b.vms[s.Name]; ok {
+		return fmt.Errorf("instance %q already exists", s.Name) // as Incus does
+	}
 	b.vms[s.Name] = vm.Running
-	return nil
+	return b.FailAfterCreate
 }
 
 func (b *Backend) State(_ context.Context, name string) (string, error) {

@@ -44,3 +44,25 @@ func TestReopenKeepsDataAndRefusesNewerSchema(t *testing.T) {
 		t.Fatalf("want newer-schema error, got %v", err)
 	}
 }
+
+func TestReopenKeepsVMs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddVM(t.Context(), VM{Name: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	vms, err := s.VMs(t.Context())
+	if err != nil || len(vms) != 1 || vms[0].Name != "a" {
+		t.Errorf("vms %v, %v", vms, err)
+	}
+}

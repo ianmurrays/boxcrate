@@ -68,7 +68,9 @@ type device struct {
 	fqdn string // such as "boxcrate.example.ts.net"
 }
 
-func (d *device) Name() string { return d.fqdn }
+func (d *device) Name() string { label, _, _ := strings.Cut(d.fqdn, "."); return label }
+
+func (d *device) FQDN() string { return d.fqdn }
 
 func (d *device) Listen(network, addr string) (net.Listener, error) { return d.s.Listen(network, addr) }
 

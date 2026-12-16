@@ -49,7 +49,7 @@ func TestNewRefusesTakenName(t *testing.T) {
 func TestNewRefusesBadNames(t *testing.T) {
 	h := Start(t)
 
-	for _, name := range []string{"Vm1", "-vm", "vm_1", "a.b", strings.Repeat("a", 59)} {
+	for _, name := range []string{"Vm1", "-vm", "vm_1", "a.b", "123", "1vm", strings.Repeat("a", 59)} {
 		r := h.SSH("new", name)
 		if r.Exit == 0 || !strings.Contains(r.Stderr, "invalid name") {
 			t.Errorf("%q: exit %d, stderr %q", name, r.Exit, r.Stderr)
@@ -85,5 +85,38 @@ func TestNewBackendFailureLeavesNoVM(t *testing.T) {
 	h.SSH("ls", "--json").JSON(t, &list)
 	if len(list) != 0 {
 		t.Errorf("ls after failed new: %v", list)
+	}
+}
+
+func TestNewRefusesInstanceBoxcrateDidNotCreate(t *testing.T) {
+	h := Start(t)
+	h.VMs.Put("not-ours", "stopped")
+
+	r := h.SSH("new", "not-ours")
+
+	if r.Exit == 0 || !strings.Contains(r.Stderr, "not created by boxcrate") {
+		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+	if st, _ := h.VMs.State(t.Context(), "not-ours"); st != "stopped" {
+		t.Errorf("instance state changed to %q", st)
+	}
+	var list []lsVM
+	h.SSH("ls", "--json").JSON(t, &list)
+	if len(list) != 0 {
+		t.Errorf("ls %v", list)
+	}
+}
+
+func TestNewCleansUpWhenStartFailsAfterCreate(t *testing.T) {
+	h := Start(t)
+	h.VMs.FailAfterCreate = errors.New("start failed")
+
+	r := h.SSH("new", "vm1")
+
+	if r.Exit == 0 || !strings.Contains(r.Stderr, "start failed") {
+		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+	if got := h.VMs.Names(); len(got) != 0 {
+		t.Errorf("backend VMs %v", got)
 	}
 }

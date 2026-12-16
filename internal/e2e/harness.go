@@ -37,6 +37,16 @@ type Option func(h *H, o *daemon.Options)
 // Start runs a daemon with fakes and stops it when the test ends.
 func Start(t *testing.T, opts ...Option) *H {
 	t.Helper()
+	h, err := TryStart(t, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// TryStart is Start for tests of start-up failures: it returns the daemon's error.
+func TryStart(t *testing.T, opts ...Option) (*H, error) {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "boxcrate.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -55,10 +65,10 @@ func Start(t *testing.T, opts ...Option) *H {
 	}
 	d, err := daemon.Start(context.Background(), o)
 	if err != nil {
-		t.Fatal(err)
+		return h, err
 	}
 	t.Cleanup(func() { d.Close() })
-	return h
+	return h, nil
 }
 
 // NewKey returns a fresh ed25519 SSH key.

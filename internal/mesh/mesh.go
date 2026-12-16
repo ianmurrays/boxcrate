@@ -16,8 +16,11 @@ type Mesh interface {
 
 // Device is one Mesh Device run by the daemon.
 type Device interface {
-	// Name is the device's real name on the Mesh, which can differ from the one asked for.
+	// Name is the device's real name on the Mesh, as one DNS label such as "boxcrate".
+	// It can differ from the name asked for, such as "boxcrate-1" when that name is taken.
 	Name() string
+	// FQDN is the device's full DNS name on the Mesh, such as "boxcrate.example.ts.net".
+	FQDN() string
 	// Listen opens a listener on the device, such as ("tcp", ":22").
 	Listen(network, addr string) (net.Listener, error)
 	// Close stops the device and keeps its state, so a restart rejoins as the same device.

@@ -1,6 +1,7 @@
 package lobby
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,8 +18,9 @@ func init() {
 	register(newCmd)
 }
 
-// A VM name is a lowercase DNS label, at most 58 characters so NetBird can use it too.
-var validName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,56}[a-z0-9])?$`)
+// A VM name is a lowercase DNS label, at most 58 characters so NetBird can use it too. It starts
+// with a letter because Incus refuses all-digit names.
+var validName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,56}[a-z0-9])?$`)
 
 func runNew(c *Call) error {
 	if len(c.Args) != 1 {
@@ -26,7 +28,7 @@ func runNew(c *Call) error {
 	}
 	name := c.Args[0]
 	if !validName.MatchString(name) {
-		return fmt.Errorf("invalid name %q: use 1 to 58 lowercase letters, digits and hyphens, not starting or ending with a hyphen", name)
+		return fmt.Errorf("invalid name %q: use 1 to 58 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen", name)
 	}
 	// Reserve the name first, so two concurrent `new`s can't both create it.
 	if err := c.Store.AddVM(c.Ctx, store.VM{Name: name}); errors.Is(err, store.ErrExists) {
@@ -34,13 +36,21 @@ func runNew(c *Call) error {
 	} else if err != nil {
 		return err
 	}
-	if err := c.VMs.Create(c.Ctx, vm.Spec{Name: name}); err != nil {
-		if derr := c.Store.DeleteVM(c.Ctx, name); derr != nil {
-			err = errors.Join(err, derr)
+	// Finish even if the Owner disconnects: Incus keeps creating, and the store must match it.
+	ctx := context.WithoutCancel(c.Ctx)
+	// Never touch an instance that something other than boxcrate made.
+	if _, err := c.VMs.State(ctx, name); !errors.Is(err, vm.ErrNotFound) {
+		if err == nil {
+			err = fmt.Errorf("an instance named %q exists but was not created by boxcrate; pick another name", name)
 		}
+		return errors.Join(err, c.Store.DeleteVM(ctx, name))
+	}
+	if err := c.VMs.Create(ctx, vm.Spec{Name: name}); err != nil {
+		// The VM may exist but have failed to start; remove it so no half-made VM is left behind.
+		err = errors.Join(err, c.VMs.Delete(ctx, name), c.Store.DeleteVM(ctx, name))
 		return fmt.Errorf("create %s: %w", name, err)
 	}
-	v, err := c.viewVM(c.Ctx, name)
+	v, err := c.viewVM(ctx, name)
 	if err != nil {
 		return err
 	}
