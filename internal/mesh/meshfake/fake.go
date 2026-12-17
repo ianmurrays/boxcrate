@@ -59,6 +59,14 @@ func (m *Mesh) Taken(name string) {
 	m.taken[name] = true
 }
 
+// Recover makes the Mesh work again, with every name free, while a daemon is running.
+func (m *Mesh) Recover() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Fail = nil
+	clear(m.taken)
+}
+
 func (m *Mesh) Name() string { return m.name }
 
 func (m *Mesh) AddDevice(_ context.Context, name string) (mesh.Device, error) {

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/ianmurrays/boxcrate/internal/lobby"
@@ -19,7 +20,6 @@ import (
 // vmDevices runs every VM's Mesh Devices, each serving the VM's proxy. It implements lobby.Devices.
 type vmDevices struct {
 	meshes []mesh.Mesh // every enabled Mesh
-	up     []mesh.Mesh // the Meshes the Lobby joined at start; set before the Lobby serves
 	store  *store.Store
 	vms    vm.Backend
 	pub    *publication // nil without a Publisher
@@ -28,6 +28,7 @@ type vmDevices struct {
 	proxyDomain string
 
 	mu          sync.Mutex
+	up          []mesh.Mesh            // the Meshes the Lobby has joined
 	running     map[string][]vmDevice  // by VM name
 	withService map[string]bool        // VMs whose NetBird proxy service targets their device
 	locks       map[string]*sync.Mutex // by VM name; see Lock
@@ -74,11 +75,18 @@ func (d *vmDevices) devices(name string) map[string]mesh.Device {
 	return out
 }
 
+// upMeshes returns the Meshes the Lobby has joined.
+func (d *vmDevices) upMeshes() []mesh.Mesh {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.up)
+}
+
 // Add joins the VM's device on every Mesh that is up. A Mesh that is down gets no device and
-// no name check until the next start.
+// no name check until the daemon's retry reaches it.
 func (d *vmDevices) Add(ctx context.Context, name string) error {
 	var added []vmDevice
-	for _, m := range d.up {
+	for _, m := range d.upMeshes() {
 		v, err := d.join(ctx, m, name)
 		if err != nil {
 			for _, a := range added {
@@ -104,29 +112,38 @@ func (d *vmDevices) Add(ctx context.Context, name string) error {
 	return nil
 }
 
-// rejoin joins the VM's device on every Mesh that is up, at start. A Mesh that fails is logged,
-// and the VM keeps its URLs on the others.
-func (d *vmDevices) rejoin(ctx context.Context, name string) {
-	var added []vmDevice
-	for _, m := range d.up {
+// rejoin joins the VM's missing devices on the Meshes that are up, at start and on every retry. A
+// Mesh that fails is logged, and the VM keeps its URLs on the others. The caller holds the VM's Lock.
+func (d *vmDevices) rejoin(ctx context.Context, name string) error {
+	d.mu.Lock()
+	devs, service := slices.Clone(d.running[name]), d.withService[name]
+	d.mu.Unlock()
+	var failed error
+	for _, m := range d.upMeshes() {
+		if slices.ContainsFunc(devs, func(v vmDevice) bool { return v.mesh == m.Name() }) {
+			continue
+		}
 		v, err := d.join(ctx, m, name)
 		if err != nil {
 			log.Printf("boxcrate: %s: Private URL on %s is down: %v", name, m.Name(), err)
+			failed = errors.Join(failed, err)
 			continue
 		}
-		added = append(added, v)
+		devs = append(devs, v)
 	}
-	service := d.services != nil && hasNetBird(added)
-	if service {
+	if !service && d.services != nil && hasNetBird(devs) {
 		if err := d.ensureService(ctx, name); err != nil {
 			log.Printf("boxcrate: %s: NetBird HTTPS URL is down: %v", name, err)
-			service = false
+			failed = errors.Join(failed, err)
+		} else {
+			service = true
 		}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.running[name] = added
+	d.running[name] = devs
 	d.withService[name] = service
+	return failed
 }
 
 // join joins the VM's device on m and serves its proxy there. If m gives the device another

@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
@@ -37,6 +40,8 @@ type Options struct {
 	// them, it deletes the services VMs got before NetBird or its proxy domain was turned off.
 	NetBirdProxy       mesh.ProxyServices
 	NetBirdProxyDomain string // such as "prx.example.com"
+	// RetryAfter is the time between tries to bring up what is down; 0 means a minute.
+	RetryAfter time.Duration
 }
 
 // Daemon is a running boxcrate.
@@ -44,10 +49,14 @@ type Daemon struct {
 	lobby   *lobby.Server
 	devices []mesh.Device
 	vms     *vmDevices
+	store   *store.Store
+
+	stopRetry context.CancelFunc // nil until Start has finished
+	retrying  sync.WaitGroup
 }
 
 // Start joins the Lobby's Mesh Device on every Mesh and serves the Lobby on its port 22. It
-// starts when at least one Mesh works, and VMs get devices only on the Meshes that work.
+// starts when at least one Mesh works, and keeps trying whatever failed: see retry.
 func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if len(o.Meshes) == 0 {
 		return nil, errors.New("no Mesh enabled")
@@ -68,7 +77,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		vms.pub = &publication{p: o.Publisher, vms: vms, urls: map[string]string{}}
 		deps.Publisher = vms.pub // only when set: a nil *publication would not be a nil interface
 	}
-	d := &Daemon{vms: vms, lobby: lobby.New(o.HostKey, authorized, deps)}
+	d := &Daemon{vms: vms, store: o.Store, lobby: lobby.New(o.HostKey, authorized, deps)}
 	// Each Mesh that fails is logged and skipped, so one outage doesn't take down the others.
 	var failed error
 	var lns []net.Listener
@@ -76,7 +85,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		ln, err := d.joinLobby(ctx, m)
 		if err != nil {
 			err = fmt.Errorf("%s: %w", m.Name(), err)
-			log.Printf("boxcrate: %v; its URLs are down until the next start", err)
+			log.Printf("boxcrate: %v; its URLs are down; will retry", err)
 			failed = errors.Join(failed, err)
 			continue
 		}
@@ -96,21 +105,83 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if vms.services == nil {
 		dropServices(ctx, o.Store, o.NetBirdProxy, stored)
 	}
-	// Serve only now: vms.up is fixed from here on.
 	for _, ln := range lns {
 		go d.lobby.Serve(ln)
 	}
 	// Rejoin every VM's Mesh Devices, each under its lock, so a command on the VM waits for it.
 	// A VM that fails keeps running without its Private URLs.
 	for _, v := range stored {
-		unlock := vms.Lock(v.Name)
-		if _, err := o.Store.VM(ctx, v.Name); err == nil { // not removed since the list was read
-			vms.rejoin(ctx, v.Name)
-			republish(ctx, o.Store, vms.pub, v.Name)
-		}
-		unlock()
+		d.rejoin(ctx, v.Name)
 	}
+	if o.RetryAfter == 0 {
+		o.RetryAfter = time.Minute
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	d.stopRetry = cancel
+	d.retrying.Go(func() { d.retry(rctx, o.RetryAfter) })
 	return d, nil
+}
+
+// rejoin brings up what is missing of the VM's devices and URLs, unless the VM is gone.
+func (d *Daemon) rejoin(ctx context.Context, name string) error {
+	defer d.vms.Lock(name)()
+	if _, err := d.store.VM(ctx, name); errors.Is(err, store.ErrNotFound) {
+		return nil // removed since the list was read
+	} else if err != nil {
+		return err
+	}
+	err := d.vms.rejoin(ctx, name)
+	if d.vms.pub == nil && d.stopRetry != nil {
+		return err // no Publisher, which Start has logged
+	}
+	return errors.Join(err, republish(ctx, d.store, d.vms.pub, name))
+}
+
+// retry tries again, until ctx ends, to join the Meshes that are down and to bring up what is
+// missing of every VM. It waits after between passes, and twice as long after each failed pass, up
+// to 15 times after. A pass with nothing missing only reads the store.
+func (d *Daemon) retry(ctx context.Context, after time.Duration) {
+	for wait := after; ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if err := d.retryOnce(ctx); err != nil {
+			wait = min(2*wait, 15*after)
+		} else {
+			wait = after
+		}
+	}
+}
+
+func (d *Daemon) retryOnce(ctx context.Context) error {
+	var failed error
+	up := d.vms.upMeshes()
+	for _, m := range d.vms.meshes {
+		if slices.ContainsFunc(up, func(u mesh.Mesh) bool { return u.Name() == m.Name() }) {
+			continue
+		}
+		ln, err := d.joinLobby(ctx, m)
+		if err != nil {
+			log.Printf("boxcrate: %s: %v; its URLs are still down", m.Name(), err)
+			failed = errors.Join(failed, err)
+			continue
+		}
+		d.vms.mu.Lock()
+		d.vms.up = append(d.vms.up, m)
+		d.vms.mu.Unlock()
+		go d.lobby.Serve(ln)
+		log.Printf("boxcrate: %s: the Lobby is up", m.Name())
+	}
+	stored, err := d.store.VMs(ctx)
+	if err != nil {
+		return errors.Join(failed, err)
+	}
+	for _, v := range stored {
+		failed = errors.Join(failed, d.rejoin(ctx, v.Name))
+	}
+	return failed
 }
 
 // joinLobby joins the Lobby's Mesh Device on m and listens on its port 22.
@@ -134,6 +205,10 @@ func (d *Daemon) joinLobby(ctx context.Context, m mesh.Mesh) (net.Listener, erro
 
 // Close stops the Lobby and its Mesh Devices, keeping their state for the next start.
 func (d *Daemon) Close() error {
+	if d.stopRetry != nil {
+		d.stopRetry()
+		d.retrying.Wait()
+	}
 	err := d.lobby.Close()
 	if d.vms.pub != nil {
 		err = errors.Join(err, d.vms.pub.close())
