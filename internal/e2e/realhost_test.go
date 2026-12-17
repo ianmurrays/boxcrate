@@ -49,7 +49,7 @@
 //     your devices to the group boxcrate on ports 22 and 80. Without the setting every device
 //     fails to join with "NetBird named the device ...". Then also check by hand:
 //     - Degraded start: stop the daemon, put a wrong netbird_setup_key in secrets.json, start it;
-//     it logs "netbird: ...; its URLs are down", and `ssh boxcrate ls` shows netbird:down.
+//     it logs "netbird: ...; its URLs are down; will retry", and `ssh boxcrate ls` shows netbird:down.
 //     With a wrong Tailscale secret as well, it refuses to start with "no Mesh works".
 //     - Enabling later: with a VM made while "netbird" was off, turn it on and restart; the VM
 //     gets an http://<vm>.netbird.cloud URL.
