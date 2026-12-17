@@ -2,7 +2,9 @@ package incusvm
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -45,6 +47,7 @@ func guestSSHD(t *testing.T, key gossh.PublicKey) (string, gossh.PublicKey, *ato
 		ChannelHandlers:             map[string]ssh.ChannelHandler{"direct-tcpip": ssh.DirectTCPIPHandler},
 	}
 	srv.AddHostKey(hostKey)
+	srv.AddHostKey(ecdsaHostKey(t)) // like Ubuntu's sshd, which offers more than the pinned ed25519 key
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 	return ln.Addr().String(), hostKey.PublicKey(), &conns
@@ -144,4 +147,17 @@ func TestDialReconnectsAfterTheVMDroppedTheConnection(t *testing.T) {
 	if n := conns.Load(); n != 2 {
 		t.Errorf("%d SSH connections, want 2", n)
 	}
+}
+
+func ecdsaHostKey(t *testing.T) ssh.Signer {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := gossh.NewSignerFromKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

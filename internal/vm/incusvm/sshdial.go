@@ -98,6 +98,8 @@ func (d *sshDialer) connect(ctx context.Context, name string) (*gossh.Client, er
 		User:            "ubuntu",
 		Auth:            []gossh.AuthMethod{gossh.PublicKeys(d.key)},
 		HostKeyCallback: gossh.FixedHostKey(hostKey),
+		// Ubuntu's sshd has ECDSA and RSA keys too, and the client would prefer those to the pinned one.
+		HostKeyAlgorithms: []string{hostKey.Type()},
 	})
 	if err != nil {
 		conn.Close()

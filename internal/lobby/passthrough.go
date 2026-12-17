@@ -66,6 +66,8 @@ func (l *Server) dialVM(ctx context.Context, name string) upstream {
 		User:            "ubuntu",
 		Auth:            []gossh.AuthMethod{gossh.PublicKeys(l.deps.VMKey)},
 		HostKeyCallback: gossh.FixedHostKey(hostKey),
+		// Ubuntu's sshd has ECDSA and RSA keys too, and the client would prefer those to the pinned one.
+		HostKeyAlgorithms: []string{hostKey.Type()},
 	})
 	if err != nil {
 		return upstream{err: fmt.Errorf("vm %q is not reachable over SSH (still booting?): %w", name, err)}

@@ -1,12 +1,17 @@
 package e2e
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
+	"testing"
 
 	"github.com/gliderlabs/ssh"
+	gossh "golang.org/x/crypto/ssh"
 )
 
 // NewVMWithSSHD creates a VM through the Lobby and gives it a fake sshd that accepts only
@@ -42,6 +47,7 @@ func (h *H) ServeVMSSHD(name string, key ssh.PublicKey) {
 		},
 	}
 	srv.AddHostKey(hostKey)
+	srv.AddHostKey(ecdsaHostKey(h.t)) // like Ubuntu's sshd, which offers more than the pinned ed25519 key
 	go srv.Serve(ln)
 	h.t.Cleanup(func() { srv.Close() })
 	h.VMs.ServeSSH(name, ln.Addr().String(), hostKey.PublicKey())
@@ -64,4 +70,17 @@ func fakeVMSession(s ssh.Session) {
 		return
 	}
 	s.Exit(0)
+}
+
+func ecdsaHostKey(t testing.TB) ssh.Signer {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := gossh.NewSignerFromKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
