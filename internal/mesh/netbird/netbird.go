@@ -67,11 +67,17 @@ func (m *Mesh) AddDevice(ctx context.Context, name string) (dev mesh.Device, err
 	if err != nil {
 		return nil, err
 	}
-	// A join takes about a second, but now and then hangs waiting for NetBird's Signal server, and
-	// the Lobby waits for it on every Mesh.
-	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := d.c.Start(sctx); err != nil {
+	// A join takes about a second. At times the proxy before NetBird Cloud's Signal server refuses a
+	// connection ("overflow") until it is closed; a new connection may get through, so start over.
+	for range 3 {
+		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = d.c.Start(sctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil {
 		if strings.Contains(err.Error(), "is already registered") {
 			return nil, fmt.Errorf("the name %q is taken on netbird; pick another name", name)
 		}
