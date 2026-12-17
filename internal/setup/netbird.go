@@ -18,7 +18,8 @@ func NewNetBird(managementURL, adminToken string) *NetBird {
 
 func (n *NetBird) GroupID(ctx context.Context, name string) (string, error) {
 	g, err := n.c.Groups.GetByName(ctx, name)
-	if errors.Is(err, rest.ErrGroupNotFound) {
+	// The client turns an empty list into ErrGroupNotFound, but NetBird Cloud answers 404 instead.
+	if errors.Is(err, rest.ErrGroupNotFound) || rest.IsNotFound(err) {
 		return "", nil
 	}
 	if err != nil {

@@ -32,11 +32,14 @@ func (f *fakeNetBirdAPI) serve(t *testing.T) string {
 		return m
 	}
 	mux.HandleFunc("GET /api/groups", func(w http.ResponseWriter, r *http.Request) {
-		gs := []map[string]any{}
-		if id, ok := f.groups[r.URL.Query().Get("name")]; ok {
-			gs = append(gs, map[string]any{"id": id, "name": r.URL.Query().Get("name")})
+		name := r.URL.Query().Get("name")
+		id, ok := f.groups[name]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound) // as NetBird Cloud answers
+			reply(w, map[string]any{"message": "group: " + name + " not found", "code": 404})
+			return
 		}
-		reply(w, gs)
+		reply(w, []map[string]any{{"id": id, "name": name}})
 	})
 	mux.HandleFunc("POST /api/groups", func(w http.ResponseWriter, r *http.Request) {
 		name := read(r)["name"].(string)
