@@ -3,6 +3,7 @@ package netbird
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/netbirdio/netbird/shared/management/client/rest"
 	"github.com/netbirdio/netbird/shared/management/http/api"
@@ -23,9 +24,10 @@ func (s *Services) PeerID(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The filter may match more than the exact name; the DNS label is unique in the account.
+	// The filter may match more than the exact name. DnsLabel is the peer's full DNS name, such as
+	// "vm1.netbird.cloud", and is unique in the account.
 	for _, p := range peers {
-		if p.DnsLabel == name {
+		if label, _, _ := strings.Cut(p.DnsLabel, "."); label == name {
 			return p.Id, nil
 		}
 	}
