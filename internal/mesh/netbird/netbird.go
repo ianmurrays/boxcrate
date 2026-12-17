@@ -67,16 +67,7 @@ func (m *Mesh) AddDevice(ctx context.Context, name string) (dev mesh.Device, err
 	if err != nil {
 		return nil, err
 	}
-	// A join takes about a second. At times the proxy before NetBird Cloud's Signal server refuses a
-	// connection ("overflow") until it is closed; a new connection may get through, so start over.
-	for range 3 {
-		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err = d.c.Start(sctx)
-		cancel()
-		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			break
-		}
-	}
+	err = startOver(ctx, d.c.Start)
 	if err != nil {
 		if strings.Contains(err.Error(), "is already registered") {
 			return nil, fmt.Errorf("the name %q is taken on netbird; pick another name", name)
@@ -95,6 +86,21 @@ func (m *Mesh) AddDevice(ctx context.Context, name string) (dev mesh.Device, err
 		return nil, errors.Join(fmt.Errorf("NetBird named the device %q, not %q: turn on the account setting peer_hostname_collision_rejected (Settings > Peers in the NetBird dashboard, or boxcrate setup), then try again", d.Name(), name), d.Remove(context.WithoutCancel(ctx)))
 	}
 	return d, nil
+}
+
+// startOver runs start, which joins the Mesh. A join takes about a second. At times the proxy before
+// NetBird Cloud's Signal server refuses a connection ("overflow") until it is closed; a new
+// connection may get through, so a join that hangs is started over.
+func startOver(ctx context.Context, start func(context.Context) error) (err error) {
+	for range 3 {
+		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = start(sctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			break
+		}
+	}
+	return err
 }
 
 type device struct {
@@ -133,15 +139,21 @@ func (d *device) Close() error {
 // Remove stops the client, deletes its peer through the API so the name is free at once
 // (Stop alone leaves it for 10 minutes), and drops its config.
 func (d *device) Remove(ctx context.Context) error {
-	err := d.Close()
-	api := rest.New(d.m.ManagementURL, d.m.AdminToken)
-	peers, lerr := api.Peers.List(ctx, rest.PeerIPFilter(d.ip))
-	err = errors.Join(err, lerr)
-	for _, p := range peers {
-		err = errors.Join(err, api.Peers.Delete(ctx, p.Id))
-	}
-	if lerr == nil && len(peers) == 0 {
-		err = errors.Join(err, fmt.Errorf("netbird: no peer with IP %s to delete", d.ip))
-	}
+	err := errors.Join(d.Close(), deletePeer(ctx, rest.New(d.m.ManagementURL, d.m.AdminToken), d.ip))
 	return errors.Join(err, os.Remove(d.config))
+}
+
+// deletePeer deletes the peer with address ip.
+func deletePeer(ctx context.Context, c *rest.Client, ip string) error {
+	peers, err := c.Peers.List(ctx, rest.PeerIPFilter(ip))
+	if err != nil {
+		return err
+	}
+	// The filter matches part of an address too: 100.64.0.16 also returns 100.64.0.167.
+	for _, p := range peers {
+		if p.Ip == ip && ip != "" {
+			return c.Peers.Delete(ctx, p.Id)
+		}
+	}
+	return fmt.Errorf("netbird: no peer with IP %s to delete", ip)
 }
