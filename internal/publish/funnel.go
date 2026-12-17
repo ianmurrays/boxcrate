@@ -91,7 +91,10 @@ func newFunnelServer(ln net.Listener, h http.Handler) *funnelServer {
 }
 
 func (s *funnelServer) close() error {
-	err := errors.Join(s.srv.Close(), s.ln.Close())
+	err := s.srv.Close() // closes ln too, once Serve has it
+	if lerr := s.ln.Close(); !errors.Is(lerr, net.ErrClosed) {
+		err = errors.Join(err, lerr)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.conns {

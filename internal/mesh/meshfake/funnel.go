@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sync/atomic"
 
 	"github.com/ianmurrays/boxcrate/internal/mesh"
 )
@@ -21,7 +22,20 @@ func (d *Device) ListenFunnel() (net.Listener, error) {
 		}
 	}
 	d.funnel = mesh.NewConnListener(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443})
-	return d.funnel, nil
+	return &funnelListener{Listener: d.funnel}, nil
+}
+
+// funnelListener fails a second Close, as tsnet's listener does.
+type funnelListener struct {
+	net.Listener
+	closed atomic.Bool
+}
+
+func (l *funnelListener) Close() error {
+	if l.closed.Swap(true) {
+		return fmt.Errorf("tsnet: %w", net.ErrClosed)
+	}
+	return l.Listener.Close()
 }
 
 // InternetClient is the address of every client on the internet, as Funnel reports it.
