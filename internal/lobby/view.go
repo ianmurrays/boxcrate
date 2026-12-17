@@ -66,7 +66,7 @@ func printVM(w io.Writer, v vmView) {
 	fmt.Fprintf(w, "ssh\t%s\n", v.SSH)
 	for _, u := range v.PrivateURLs {
 		if !u.Up {
-			fmt.Fprintf(w, "%s\tdown until boxcrate restarts with it working\n", u.Mesh)
+			fmt.Fprintf(w, "%s\tdown; boxcrate keeps trying it\n", u.Mesh)
 			continue
 		}
 		fmt.Fprintf(w, "%s\t%s (port %d%s)\n", u.Mesh, u.URL, v.Port, otherPorts(u, "; other ports at "))

@@ -96,7 +96,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		d.Close()
 		return nil, fmt.Errorf("no Mesh works: %w", failed)
 	}
-	// Read the VMs before the Lobby serves, so a VM made from then on is new's alone to join.
+	// Read the VMs before the Lobby serves, so a VM made from then on is new's to join.
 	stored, err := o.Store.VMs(ctx)
 	if err != nil {
 		d.Close()
@@ -106,7 +106,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		go d.lobby.Serve(ln)
 	}
 	// Rejoin every VM's Mesh Devices, each under its lock, so a command on the VM waits for it.
-	// A VM that fails keeps running without its Private URLs.
+	// A VM that fails keeps running without its Private URLs until a retry succeeds.
 	for _, v := range stored {
 		unlock := vms.Lock(v.Name)
 		d.rejoin(ctx, v.Name)
@@ -208,7 +208,7 @@ func (d *Daemon) joinLobby(ctx context.Context, m mesh.Mesh) (net.Listener, erro
 	if dev.Name() != LobbyDevice {
 		// Someone else holds the name, so `ssh boxcrate` would not reach this Lobby.
 		// Remove leaves the other device alone and deletes only the one we just joined.
-		return nil, errors.Join(fmt.Errorf("the Lobby joined as %q, not %q: the name is taken; remove the other device and restart", dev.Name(), LobbyDevice), dev.Remove(ctx))
+		return nil, errors.Join(fmt.Errorf("the Lobby joined as %q, not %q: the name is taken; remove the other device", dev.Name(), LobbyDevice), dev.Remove(ctx))
 	}
 	ln, err := dev.Listen("tcp", ":22")
 	if err != nil {

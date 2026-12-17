@@ -88,9 +88,10 @@ func setUpHost() Facts {
 		"eth0": {"type": "nic", "name": "eth0", "network": "incusbr0", "security.port_isolation": "true"},
 		"root": {"type": "disk", "path": "/", "pool": "default"},
 	}
-	f.UFWAdded += "ufw allow in on incusbr0 to any port 67 proto udp\nufw allow in on incusbr0 to any port 53\nufw route allow in on incusbr0 out on enp41s0\n" +
-		"ufw route deny in on incusbr0 to 10.0.0.0/8\nufw route deny in on incusbr0 to 172.16.0.0/12\nufw route deny in on incusbr0 to 192.168.0.0/16\n" +
-		"ufw route deny in on incusbr0 to 100.64.0.0/10\nufw route deny in on incusbr0 to 169.254.0.0/16\n"
+	// In ufw's order: setup inserts each deny first, so they come before the allow.
+	f.UFWAdded += "ufw allow in on incusbr0 to any port 67 proto udp\nufw allow in on incusbr0 to any port 53\n" +
+		"ufw route deny in on incusbr0 to 169.254.0.0/16\nufw route deny in on incusbr0 to 100.64.0.0/10\nufw route deny in on incusbr0 to 192.168.0.0/16\n" +
+		"ufw route deny in on incusbr0 to 172.16.0.0/12\nufw route deny in on incusbr0 to 10.0.0.0/8\nufw route allow in on incusbr0 out on enp41s0\n"
 	f.Files = map[string]string{DockerUserUnitPath: wantDockerUserUnit, DaemonUnitPath: wantDaemonUnit}
 	f.Enabled = map[string]bool{"boxcrate-docker-user.service": true, "boxcrate.service": true}
 	f.Active = map[string]bool{"boxcrate-docker-user.service": true, "boxcrate.service": true}
