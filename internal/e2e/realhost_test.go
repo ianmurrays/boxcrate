@@ -247,7 +247,9 @@ func TestRealHost(t *testing.T) {
 		// request on a new device waits for Let's Encrypt.
 		// "connection refused" shows the proxy reached the VM's address; until the VM has one
 		// (about 20 s after new) the 502 says so instead, so retry for a while.
-		c := &http.Client{Timeout: 2 * time.Minute}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSHandshakeTimeout = 0 // the first certificate took 38 s on myhost; the default limit is 10 s
+		c := &http.Client{Timeout: 2 * time.Minute, Transport: tr}
 		for _, u := range []string{privateURL, privateURL + ":3000"} {
 			var status int
 			var body string
