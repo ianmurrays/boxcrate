@@ -96,7 +96,9 @@ func startOver(ctx context.Context, start func(context.Context) error) (err erro
 		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err = start(sctx)
 		cancel()
-		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		// Compared, not unwrapped: start ignores sctx while it dials the management server, and the
+		// 30 s timeout of that dial wraps the same error. Trying that three times takes 90 s.
+		if err != context.DeadlineExceeded || ctx.Err() != nil {
 			break
 		}
 	}

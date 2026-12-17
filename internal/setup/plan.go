@@ -240,7 +240,7 @@ WantedBy=docker.service
 }
 
 // daemonUnit restarts the daemon on failure, but five failed starts in 30 minutes, such as when no
-// Mesh works, leave the unit failed instead of restarting it forever. A start can take three and
+// Mesh works, leave the unit failed instead of restarting it forever. A start can take two and
 // a half minutes before it fails (the Meshes' join timeouts), so five of them fit in the window.
 func daemonUnit(binary string) string {
 	return fmt.Sprintf(`[Unit]
