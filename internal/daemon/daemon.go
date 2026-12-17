@@ -111,7 +111,9 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	// Rejoin every VM's Mesh Devices, each under its lock, so a command on the VM waits for it.
 	// A VM that fails keeps running without its Private URLs.
 	for _, v := range stored {
+		unlock := vms.Lock(v.Name)
 		d.rejoin(ctx, v.Name)
+		unlock()
 	}
 	if o.RetryAfter == 0 {
 		o.RetryAfter = time.Minute
@@ -122,13 +124,17 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	return d, nil
 }
 
-// rejoin brings up what is missing of the VM's devices and URLs, unless the VM is gone.
+// rejoin brings up what is missing of the VM's devices and URLs, unless the VM is gone. The caller
+// holds the VM's Lock.
 func (d *Daemon) rejoin(ctx context.Context, name string) error {
-	defer d.vms.Lock(name)()
 	if _, err := d.store.VM(ctx, name); errors.Is(err, store.ErrNotFound) {
 		return nil // removed since the list was read
 	} else if err != nil {
 		return err
+	}
+	// A VM in the store but not in the backend is half removed, or new has yet to create it.
+	if _, err := d.vms.vms.State(ctx, name); errors.Is(err, vm.ErrNotFound) {
+		return nil
 	}
 	err := d.vms.rejoin(ctx, name)
 	if d.vms.pub == nil && d.stopRetry != nil {
@@ -139,7 +145,8 @@ func (d *Daemon) rejoin(ctx context.Context, name string) error {
 
 // retry tries again, until ctx ends, to join the Meshes that are down and to bring up what is
 // missing of every VM. It waits after between passes, and twice as long after each failed pass, up
-// to 15 times after. A pass with nothing missing only reads the store.
+// to 15 times after. A pass with nothing missing only reads the
+// store and the VMs' states.
 func (d *Daemon) retry(ctx context.Context, after time.Duration) {
 	for wait := after; ; {
 		select {
@@ -179,7 +186,11 @@ func (d *Daemon) retryOnce(ctx context.Context) error {
 		return errors.Join(failed, err)
 	}
 	for _, v := range stored {
-		failed = errors.Join(failed, d.rejoin(ctx, v.Name))
+		// Skip a VM that a command holds, such as a long new: the next pass gets to it.
+		if unlock, ok := d.vms.tryLock(v.Name); ok {
+			failed = errors.Join(failed, d.rejoin(ctx, v.Name))
+			unlock()
+		}
 	}
 	return failed
 }

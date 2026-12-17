@@ -37,7 +37,20 @@ type vmDevices struct {
 // Lock holds the VM against every other change to it until unlock is called.
 // shortcut: a lock stays in the map after its VM is removed; a few bytes per name ever used.
 func (d *vmDevices) Lock(name string) (unlock func()) {
+	l := d.lock(name)
+	l.Lock()
+	return l.Unlock
+}
+
+// tryLock is Lock, but gives up at once when the VM is held.
+func (d *vmDevices) tryLock(name string) (unlock func(), ok bool) {
+	l := d.lock(name)
+	return l.Unlock, l.TryLock()
+}
+
+func (d *vmDevices) lock(name string) *sync.Mutex {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.locks == nil {
 		d.locks = map[string]*sync.Mutex{}
 	}
@@ -46,9 +59,7 @@ func (d *vmDevices) Lock(name string) (unlock func()) {
 		l = &sync.Mutex{}
 		d.locks[name] = l
 	}
-	d.mu.Unlock()
-	l.Lock()
-	return l.Unlock
+	return l
 }
 
 type vmDevice struct {
