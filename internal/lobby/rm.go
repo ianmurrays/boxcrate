@@ -1,6 +1,7 @@
 package lobby
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -41,19 +42,21 @@ func runRm(c *Call) error {
 // rm deletes one VM, holding it against other changes.
 func (c *Call) rm(name string) error {
 	defer c.Devices.Lock(name)()
+	// Finish even if the Owner disconnects: a VM deleted from Incus must not keep its devices.
+	ctx := context.WithoutCancel(c.Ctx)
 	// Only VMs in the store are boxcrate's; never delete another Incus instance.
-	if _, err := c.Store.VM(c.Ctx, name); errors.Is(err, store.ErrNotFound) {
+	if _, err := c.Store.VM(ctx, name); errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("no vm %q", name)
 	} else if err != nil {
 		return err
 	}
-	if err := c.VMs.Delete(c.Ctx, name); err != nil {
+	if err := c.VMs.Delete(ctx, name); err != nil {
 		return fmt.Errorf("delete %s: %w", name, err)
 	}
 	// Keep the VM in the store until its Mesh Devices and NetBird proxy service are gone, so
 	// running rm again retries what failed.
-	if err := c.Devices.Remove(c.Ctx, name); err != nil {
+	if err := c.Devices.Remove(ctx, name); err != nil {
 		return fmt.Errorf("remove the Mesh Devices of %s: %w; run rm %s again", name, err, name)
 	}
-	return c.Store.DeleteVM(c.Ctx, name)
+	return c.Store.DeleteVM(ctx, name)
 }
