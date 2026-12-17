@@ -40,3 +40,7 @@ Run on myhost on 2026-12-16 with Incus 6.0.5 (Ubuntu 26.04 `universe`), `tailsca
 
 - Memory and join time for dozens of devices in one process.
 - Why Tailscale's first join took 53.6 s, and why NetBird named the device `spike1-212-243`.
+
+## Update from the real-Host check (2026-12-17)
+
+- The pre-shared key and the shared proxy exclude each other. With the Owner's key on a VM's NetBird device, the Owner's devices reach it and the proxy times out; without the key, the proxy reaches it and the Owner's devices time out. So with a pre-shared key, VMs have no NetBird HTTPS URL and the NetBird Publisher does not work; use Tailscale Funnel.

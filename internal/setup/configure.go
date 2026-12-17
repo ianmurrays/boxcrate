@@ -16,6 +16,9 @@ import (
 // NetBirdGroup is the NetBird group every Mesh Device of boxcrate joins.
 const NetBirdGroup = "boxcrate"
 
+// none is what the Owner types to leave out or clear a setting, which the config keeps empty.
+const none = "none"
+
 // NetBirdAPI is the part of the NetBird REST API setup uses.
 type NetBirdAPI interface {
 	GroupID(ctx context.Context, name string) (string, error) // "" if there is no such group
@@ -170,8 +173,6 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile st
 		return cfg, sec, errors.New("boxcrate needs at least one Mesh: Tailscale, NetBird or both")
 	}
 
-	// "none" is what the Owner types for config.PublisherNone, which is empty.
-	const none = "none"
 	choices := []string{none}
 	if cfg.Tailscale.Enabled {
 		choices = append(choices, config.PublisherFunnel)
@@ -285,14 +286,25 @@ func netbird(ctx context.Context, p *Prompt, d MeshDeps, cfg *config.Config, sec
 		fmt.Fprintf(p.Out, "NetBird policy %q lets devices reach the group %s.\n", policy, NetBirdGroup)
 	}
 
-	if sec.NetBirdPreSharedKey, err = p.Secret("NetBird pre-shared key, if your account uses one (Enter for none)", sec.NetBirdPreSharedKey); err != nil {
+	if sec.NetBirdPreSharedKey, err = p.Secret("NetBird pre-shared key, if your devices use one (or none)", sec.NetBirdPreSharedKey); err != nil {
 		return err
+	}
+	if sec.NetBirdPreSharedKey == none {
+		sec.NetBirdPreSharedKey = ""
 	}
 	if sec.NetBirdPreSharedKey != "" {
 		p.warn("setup can't check the pre-shared key. If it is wrong, your devices can't complete a WireGuard handshake with VMs' Mesh Devices.")
 	}
-	cfg.NetBird.ProxyDomain, err = p.Ask("NetBird proxy domain for VMs' HTTPS URLs (Enter for none)", cfg.NetBird.ProxyDomain)
-	return err
+	if cfg.NetBird.ProxyDomain, err = p.Ask("NetBird proxy domain for VMs' HTTPS URLs (or none)", cfg.NetBird.ProxyDomain); err != nil {
+		return err
+	}
+	if cfg.NetBird.ProxyDomain == none {
+		cfg.NetBird.ProxyDomain = ""
+	}
+	if cfg.NetBird.ProxyDomain != "" && sec.NetBirdPreSharedKey != "" {
+		p.warn("NetBird's shared proxy doesn't have your pre-shared key, so it can't reach VMs and their HTTPS URLs time out. Run setup again and answer none to one of the two.")
+	}
+	return nil
 }
 
 func printTailscalePolicy(out io.Writer, tag string, funnel bool) {

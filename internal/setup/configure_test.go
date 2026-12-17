@@ -229,3 +229,19 @@ func TestConfigureStopsWhenTheAnswersRunOut(t *testing.T) {
 		t.Errorf("err %v, NetBird calls %q", err, nb.calls)
 	}
 }
+
+func TestConfigureClearsThePreSharedKeyAndProxyDomainWithNone(t *testing.T) {
+	cur := config.Config{NetBird: config.NetBird{Enabled: true, ProxyDomain: "prx.example.com"}}
+	sec := config.Secrets{NetBirdAdminToken: "nbp_admin", NetBirdSetupKey: "k", NetBirdPreSharedKey: "psk"}
+	nb := &fakeNetBird{group: "g1", rejects: true, policy: "p"}
+	const warning = "can't reach VMs and their HTTPS URLs time out"
+
+	cfg, got, out, err := configure(t, nb, cur, sec, "n", "y", "", "", "", "", "") // Enter keeps both
+	if err != nil || got.NetBirdPreSharedKey != "psk" || cfg.NetBird.ProxyDomain != "prx.example.com" || !strings.Contains(out, warning) {
+		t.Errorf("kept: %+v, psk %q, %v\n%s", cfg.NetBird, got.NetBirdPreSharedKey, err, out)
+	}
+	cfg, got, out, err = configure(t, nb, cur, sec, "n", "y", "", "", "none", "none", "")
+	if err != nil || got.NetBirdPreSharedKey != "" || cfg.NetBird.ProxyDomain != "" || strings.Contains(out, warning) {
+		t.Errorf("cleared: %+v, psk %q, %v\n%s", cfg.NetBird, got.NetBirdPreSharedKey, err, out)
+	}
+}
