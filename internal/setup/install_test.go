@@ -34,7 +34,7 @@ func TestPlanWritesTheConfigAndSecretsThenStartsTheDaemon(t *testing.T) {
 	if w.Title != "Write the config and the secrets" || len(w.Files) != 2 || w.Files[0].Path != "/etc/boxcrate/config.json" || w.Files[0].Secret || w.Files[1].Path != "/etc/boxcrate/secrets.json" || !w.Files[1].Secret {
 		t.Fatalf("write step %+v", w)
 	}
-	if got := args(d.Commands); !reflect.DeepEqual(got, []string{"systemctl daemon-reload", "systemctl enable boxcrate.service", "systemctl restart boxcrate.service"}) {
+	if got := args(d.Commands); !reflect.DeepEqual(got, []string{"systemctl daemon-reload", "systemctl enable boxcrate.service", "sh -c systemctl reset-failed boxcrate.service 2>/dev/null || true", "systemctl restart boxcrate.service"}) {
 		t.Fatalf("daemon step %q", got)
 	}
 

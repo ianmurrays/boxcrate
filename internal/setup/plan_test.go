@@ -167,7 +167,7 @@ func TestPlanOnAFreshHost(t *testing.T) {
 	if len(du.Files) != 1 || du.Files[0].Path != "/etc/systemd/system/boxcrate-docker-user.service" || du.Files[0].Content != wantDockerUserUnit {
 		t.Errorf("DOCKER-USER unit:\n%+v\nwant\n%s", du.Files, wantDockerUserUnit)
 	}
-	wantSystemctl := []string{"systemctl daemon-reload", "systemctl enable boxcrate-docker-user.service", "systemctl restart boxcrate-docker-user.service"}
+	wantSystemctl := []string{"systemctl daemon-reload", "systemctl enable boxcrate-docker-user.service", "sh -c systemctl reset-failed boxcrate-docker-user.service 2>/dev/null || true", "systemctl restart boxcrate-docker-user.service"}
 	if got := args(du.Commands); !reflect.DeepEqual(got, wantSystemctl) {
 		t.Errorf("DOCKER-USER commands: %q", got)
 	}
@@ -176,7 +176,7 @@ func TestPlanOnAFreshHost(t *testing.T) {
 	if len(d.Files) != 1 || d.Files[0].Path != "/etc/systemd/system/boxcrate.service" || d.Files[0].Content != wantDaemonUnit {
 		t.Errorf("daemon unit:\n%+v\nwant\n%s", d.Files, wantDaemonUnit)
 	}
-	wantSystemctl = []string{"systemctl daemon-reload", "systemctl enable boxcrate.service", "systemctl restart boxcrate.service"}
+	wantSystemctl = []string{"systemctl daemon-reload", "systemctl enable boxcrate.service", "sh -c systemctl reset-failed boxcrate.service 2>/dev/null || true", "systemctl restart boxcrate.service"}
 	if got := args(d.Commands); !reflect.DeepEqual(got, wantSystemctl) {
 		t.Errorf("daemon commands: %q", got)
 	}

@@ -214,7 +214,9 @@ func unitStep(f Facts, title, path, content string, start, restart bool) *Step {
 	}
 	cs := []Command{cmd("systemctl", "daemon-reload"), cmd("systemctl", "enable", unit)}
 	if start {
-		cs = append(cs, cmd("systemctl", "restart", unit))
+		// The start limit counts restarts too, so clear it, or setup run often leaves the daemon
+		// stopped. It fails for a unit systemd has not loaded yet, which has nothing to clear.
+		cs = append(cs, cmd("sh", "-c", "systemctl reset-failed "+unit+" 2>/dev/null || true"), cmd("systemctl", "restart", unit))
 	}
 	return &Step{Title: title, Files: []File{{Path: path, Content: content}}, Commands: cs}
 }
