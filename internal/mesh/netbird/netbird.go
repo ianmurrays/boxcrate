@@ -67,7 +67,9 @@ func (m *Mesh) AddDevice(ctx context.Context, name string) (dev mesh.Device, err
 	if err != nil {
 		return nil, err
 	}
-	sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// A join takes about a second, but now and then hangs waiting for NetBird's Signal server, and
+	// the Lobby waits for it on every Mesh.
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := d.c.Start(sctx); err != nil {
 		if strings.Contains(err.Error(), "is already registered") {
