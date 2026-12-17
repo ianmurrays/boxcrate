@@ -53,14 +53,23 @@ func (m *Mesh) AddDevice(ctx context.Context, name string) (mesh.Device, error) 
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// A join cancelled halfway leaves a registered node whose key nobody has. It holds the name until
+	// Tailscale drops it, 30 minutes or more later, so let the join finish; Close then logs it out.
+	up, cancel := graceContext(ctx, 2*time.Minute, 15*time.Second)
 	defer cancel()
-	st, err := s.Up(ctx)
-	if err != nil {
+	st, err := s.Up(up)
+	if err = errors.Join(err, ctx.Err()); err != nil {
 		s.Close()
 		return nil, err
 	}
 	return &device{s: s, fqdn: strings.TrimSuffix(st.Self.DNSName, ".")}, nil
+}
+
+// graceContext ends after timeout, or grace after ctx is cancelled.
+func graceContext(ctx context.Context, timeout, grace time.Duration) (context.Context, context.CancelFunc) {
+	g, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })
+	return g, func() { stop(); cancel() }
 }
 
 type device struct {
