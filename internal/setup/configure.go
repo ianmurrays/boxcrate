@@ -181,7 +181,7 @@ func Configure(ctx context.Context, p *Prompt, d MeshDeps, authorizedKeysFile st
 		choices = append(choices, config.PublisherNetBird)
 	}
 	def := cfg.Publisher
-	if def == config.PublisherNone {
+	if !contains(choices, def) { // none, or its Mesh was just turned off
 		def = none
 	}
 	pub, err := p.Ask("Publisher, which gives VMs their Public URLs ("+strings.Join(choices, ", ")+")", def)

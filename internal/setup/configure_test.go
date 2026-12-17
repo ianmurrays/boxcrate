@@ -245,3 +245,21 @@ func TestConfigureClearsThePreSharedKeyAndProxyDomainWithNone(t *testing.T) {
 		t.Errorf("cleared: %+v, psk %q, %v\n%s", cfg.NetBird, got.NetBirdPreSharedKey, err, out)
 	}
 }
+
+func TestConfigureOffersNoPublisherWhenTheCurrentOnesMeshIsGone(t *testing.T) {
+	sec := config.Secrets{TailscaleOAuthClientSecret: "tskey-client-x", NetBirdAdminToken: "nbp_admin", NetBirdSetupKey: "k"}
+	for name, c := range map[string]struct {
+		publisher string
+		answers   []string
+	}{
+		"proxy domain cleared": {config.PublisherNetBird, []string{"y", "", "y", "", "", "", "none", ""}},
+		"NetBird off":          {config.PublisherNetBird, []string{"y", "", "n", ""}},
+		"Tailscale off":        {config.PublisherFunnel, []string{"n", "y", "", "", "", "", ""}},
+	} {
+		cur := config.Config{Publisher: c.publisher, Tailscale: config.Tailscale{Enabled: true}, NetBird: config.NetBird{Enabled: true, ProxyDomain: "prx.example.com"}}
+		cfg, _, out, err := configure(t, &fakeNetBird{group: "g1", rejects: true, policy: "p"}, cur, sec, c.answers...)
+		if err != nil || cfg.Publisher != config.PublisherNone || !strings.Contains(out, ") [none]: ") {
+			t.Errorf("%s: publisher %q, %v\n%s", name, cfg.Publisher, err, out)
+		}
+	}
+}
