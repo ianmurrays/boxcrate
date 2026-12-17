@@ -26,29 +26,6 @@ func hasNetBirdMesh(ms []mesh.Mesh) bool {
 	return false
 }
 
-// dropServices deletes the NetBird proxy service of every VM that has one, once NetBird or its
-// proxy domain is turned off, and forgets it. Without the API it logs what is left; a failure
-// keeps the service's ID, so the next start tries again.
-func dropServices(ctx context.Context, st *store.Store, api mesh.ProxyServices, vms []store.VM) {
-	for _, v := range vms {
-		id, err := st.NetBirdService(ctx, v.Name)
-		if err != nil || id == "" {
-			continue
-		}
-		if api == nil {
-			log.Printf("boxcrate: %s: NetBird proxy service %s is left: boxcrate needs the NetBird Admin token to delete it", v.Name, id)
-			continue
-		}
-		if err := api.Delete(ctx, id); err != nil && !errors.Is(err, mesh.ErrNoService) {
-			log.Printf("boxcrate: %s: delete NetBird proxy service %s: %v", v.Name, id, err)
-			continue
-		}
-		if err := st.SetNetBirdService(ctx, v.Name, ""); err != nil {
-			log.Printf("boxcrate: %s: %v", v.Name, err)
-		}
-	}
-}
-
 // hasNetBird reports whether the VM has a running device on the NetBird Mesh.
 func hasNetBird(devs []vmDevice) bool {
 	for _, v := range devs {
@@ -63,7 +40,7 @@ func hasNetBird(devs []vmDevice) bool {
 // service if the store has none or NetBird lost it, and re-points it if the device's peer
 // changed, as it does when NetBird deletes an ephemeral peer that was offline. SSO follows the
 // store: off only for a public VM with NetBird as the Publisher, so a set-private whose API call
-// failed, or a change of Publisher, is put right at the next start.
+// failed is put right by the retry, and a change of Publisher at the next start.
 func (d *vmDevices) ensureService(ctx context.Context, name string) error {
 	peer, err := d.services.PeerID(ctx, name)
 	if err != nil {
@@ -103,14 +80,15 @@ func (d *vmDevices) ensureService(ctx context.Context, name string) error {
 
 // removeService deletes the VM's NetBird proxy service, if it has one.
 func (d *vmDevices) removeService(ctx context.Context, name string) error {
-	if d.services == nil {
-		return nil
-	}
 	id, err := d.store.NetBirdService(ctx, name)
 	if errors.Is(err, store.ErrNotFound) || err == nil && id == "" {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	if d.services == nil {
+		log.Printf("boxcrate: %s: NetBird proxy service %s is left: boxcrate needs the NetBird Admin token to delete it", name, id)
+		return nil
 	}
 	if err := d.services.Delete(ctx, id); err != nil && !errors.Is(err, mesh.ErrNoService) {
 		return fmt.Errorf("delete the netbird proxy service of %s: %w", name, err)
@@ -122,7 +100,7 @@ func (d *vmDevices) removeService(ctx context.Context, name string) error {
 func (d *vmDevices) httpsURL(name string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.services == nil || !d.withService[name] {
+	if !d.withService[name] {
 		return ""
 	}
 	return "https://" + name + "." + d.proxyDomain

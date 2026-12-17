@@ -24,8 +24,8 @@ type vmDevices struct {
 	vms    vm.Backend
 	pub    *publication // nil without a Publisher
 
-	services    mesh.ProxyServices // nil without NetBird proxy services
-	proxyDomain string
+	services    mesh.ProxyServices // nil without the NetBird API
+	proxyDomain string             // "" when VMs get no NetBird proxy service
 
 	mu          sync.Mutex
 	up          []mesh.Mesh            // the Meshes the Lobby has joined
@@ -107,7 +107,7 @@ func (d *vmDevices) Add(ctx context.Context, name string) error {
 		}
 		added = append(added, v)
 	}
-	service := d.services != nil && hasNetBird(added)
+	service := d.proxyDomain != "" && hasNetBird(added)
 	if service {
 		if err := d.ensureService(ctx, name); err != nil {
 			for _, a := range added {
@@ -142,7 +142,7 @@ func (d *vmDevices) rejoin(ctx context.Context, name string) error {
 		}
 		devs = append(devs, v)
 	}
-	if !service && d.services != nil && hasNetBird(devs) {
+	if !service && d.proxyDomain != "" && hasNetBird(devs) {
 		if err := d.ensureService(ctx, name); err != nil {
 			log.Printf("boxcrate: %s: NetBird HTTPS URL is down: %v", name, err)
 			failed = errors.Join(failed, err)

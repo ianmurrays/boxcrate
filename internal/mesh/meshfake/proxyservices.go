@@ -32,6 +32,15 @@ type ProxyServices struct {
 	Fail error
 	// FailDelete, when set, makes Delete fail with it.
 	FailDelete error
+	// FailUpdate, when set, makes Update fail with it.
+	FailUpdate error
+}
+
+// Recover makes the API work again while a daemon is running.
+func (p *ProxyServices) Recover() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Fail, p.FailDelete, p.FailUpdate = nil, nil, nil
 }
 
 // NewProxyServices returns a fake whose peers are the devices on m.
@@ -81,6 +90,9 @@ func (p *ProxyServices) Get(_ context.Context, id string) (mesh.ProxyService, er
 func (p *ProxyServices) Update(_ context.Context, s mesh.ProxyService) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.FailUpdate != nil {
+		return p.FailUpdate
+	}
 	if _, ok := p.services[s.ID]; !ok {
 		return mesh.ErrNoService
 	}

@@ -41,6 +41,10 @@ func (p *publication) Unpublish(ctx context.Context, vm string) error {
 	defer p.mu.Unlock()
 	delete(p.urls, vm)
 	if err := p.p.Unpublish(ctx, vm); err != nil {
+		// With NetBird as the Publisher its service may still be open: have the retry close it.
+		p.vms.mu.Lock()
+		p.vms.withService[vm] = false
+		p.vms.mu.Unlock()
 		return fmt.Errorf("%s: %w", p.p.Name(), err)
 	}
 	return nil

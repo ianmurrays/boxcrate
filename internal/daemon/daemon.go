@@ -68,9 +68,9 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		ok, err := o.Store.HasKey(context.Background(), gossh.FingerprintSHA256(k))
 		return err == nil && ok
 	}
-	vms := &vmDevices{meshes: o.Meshes, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}, withService: map[string]bool{}}
+	vms := &vmDevices{meshes: o.Meshes, services: o.NetBirdProxy, store: o.Store, vms: o.VMs, running: map[string][]vmDevice{}, withService: map[string]bool{}}
 	if o.NetBirdProxy != nil && o.NetBirdProxyDomain != "" && hasNetBirdMesh(o.Meshes) {
-		vms.services, vms.proxyDomain = o.NetBirdProxy, o.NetBirdProxyDomain
+		vms.proxyDomain = o.NetBirdProxyDomain
 	}
 	deps := lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL}
 	if o.Publisher != nil {
@@ -102,9 +102,6 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 		d.Close()
 		return nil, err
 	}
-	if vms.services == nil {
-		dropServices(ctx, o.Store, o.NetBirdProxy, stored)
-	}
 	for _, ln := range lns {
 		go d.lobby.Serve(ln)
 	}
@@ -132,11 +129,18 @@ func (d *Daemon) rejoin(ctx context.Context, name string) error {
 	} else if err != nil {
 		return err
 	}
+	// NetBird or its proxy domain was turned off: delete the service the VM got before.
+	var serviceErr error
+	if d.vms.proxyDomain == "" && (d.vms.services != nil || d.stopRetry == nil) {
+		if serviceErr = d.vms.removeService(ctx, name); serviceErr != nil {
+			log.Printf("boxcrate: %v", serviceErr)
+		}
+	}
 	// A VM in the store but not in the backend is half removed, or new has yet to create it.
 	if _, err := d.vms.vms.State(ctx, name); errors.Is(err, vm.ErrNotFound) {
-		return nil
+		return serviceErr
 	}
-	err := d.vms.rejoin(ctx, name)
+	err := errors.Join(serviceErr, d.vms.rejoin(ctx, name))
 	if d.vms.pub == nil && d.stopRetry != nil {
 		return err // no Publisher, which Start has logged
 	}
