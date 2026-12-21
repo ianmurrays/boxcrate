@@ -63,6 +63,7 @@ ssh boxcrate@boxcrate new myvm --setup-script /dev/stdin --json < setup.sh
 - Files: `scp -r ./src myvm@boxcrate:` and `scp myvm@boxcrate:out.log .` (sftp works too).
 - Ports: `ssh -L 5432:localhost:5432 myvm@boxcrate` forwards to the VM. Port forwarding through the Lobby is refused.
 - A stopped VM refuses SSH with "run: ssh boxcrate start myvm". `stop` keeps the disk, `start` boots it again, `restart` restarts it by force.
+- `resize myvm [--cpu N] [--memory GiB] [--disk GiB] --json` changes a VM's size; give at least one. It stops a running VM and starts it again, which ends every SSH session and process in it, so ask the Owner before resizing a VM that runs their work. CPU and memory can shrink; the disk only grows, and a smaller `--disk` fails without touching the VM. When the start fails, for example on more CPUs than the Host has, the VM stays stopped at the new size: resize back, then `start`.
 
 ## URLs
 
