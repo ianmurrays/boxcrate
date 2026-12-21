@@ -43,7 +43,7 @@ The `help --json` output lists every command with its usage; read it before your
  "visibility": "private"}
 ```
 
-`public_url` and `netbird_https_url` appear only when the VM has one. `ls --json` prints a list of these.
+`public_url` and `netbird_https_url` appear only when the VM has one. `netbird_https_url` is on the internet, behind a NetBird login. `ls --json` prints a list of these.
 
 ## Create a VM
 
@@ -66,11 +66,11 @@ ssh boxcrate@boxcrate new myvm --setup-script /dev/stdin --json < setup.sh
 
 ## URLs
 
-Each VM's **Private URLs** proxy to one port in the VM, 8000 by default, and are reachable only from the Owner's own devices on the Mesh. A service listening on `localhost` in the VM is enough.
+Each VM's **Private URLs** proxy to one port in the VM, 8000 by default. They are not on the internet, but anyone the Owner's Mesh policy lets in can reach them, such as every member of their tailnet: give a service its own login when it must stay private. A service listening on `localhost` in the VM is enough.
 
 - Change the port: `ssh boxcrate@boxcrate share port myvm 3000 --json`.
 - A Tailscale Private URL (HTTPS) also serves ports 3000 to 9999 directly: `https://vm1.example.ts.net:5173`. A NetBird Private URL is plain HTTP.
-- "boxcrate: nothing answered on port N" means no service listens on that port in the VM.
+- "boxcrate: nothing answered on port N" means no service answered on that port, or the VM is stopped or still booting: the text after the colon says which.
 
 A **Public URL** puts the VM's port on the open internet, for anyone with the link. Ask the Owner before you run `share set-public myvm`, and name the VM and the port. `share set-private myvm` takes it off at once. `share show myvm --json` shows the port, the visibility and every URL. An install with no Publisher can't make VMs public; say so to the Owner rather than looking for another way. After `set-public`, check that `public_url` is in the output: it is missing when publishing failed.
 
