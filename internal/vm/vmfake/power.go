@@ -42,8 +42,18 @@ func (b *Backend) Start(_ context.Context, name string) error {
 	return b.setState(name, vm.Stopped, vm.Running)
 }
 
+// Stop stops a VM in any state but stopped, as Incus stops a frozen or ready VM too.
 func (b *Backend) Stop(_ context.Context, name string) error {
-	return b.setState(name, vm.Running, vm.Stopped)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch st, ok := b.vms[name]; {
+	case !ok:
+		return vm.ErrNotFound
+	case st == vm.Stopped:
+		return errors.New("The instance is already stopped")
+	}
+	b.vms[name] = vm.Stopped
+	return nil
 }
 
 func (b *Backend) Restart(_ context.Context, name string) error {

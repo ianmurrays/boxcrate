@@ -58,7 +58,7 @@ func runResize(c *Call) error {
 		return fmt.Errorf("vm %q is missing from the VM backend; remove it with: rm %s", name, name)
 	}
 	if want != cur {
-		if err := c.resize(ctx, want, v.State == vm.Running); err != nil {
+		if err := c.resize(ctx, want, v.State != vm.Stopped); err != nil {
 			return fmt.Errorf("resize %s: %w", name, err)
 		}
 		if v, err = c.viewVM(ctx, name); err != nil {
@@ -70,9 +70,9 @@ func runResize(c *Call) error {
 	})
 }
 
-// resize stops the VM if it runs, resizes it, records the new size and starts it again.
+// resize stops the VM unless it is stopped already, resizes it, records the new size and starts it again.
 func (c *Call) resize(ctx context.Context, v store.VM, running bool) error {
-	if running {
+	if running { // Incus counts frozen and ready VMs as running too
 		if err := c.VMs.Stop(ctx, v.Name); err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ func (c *Call) resize(ctx context.Context, v store.VM, running bool) error {
 	if err == nil {
 		err = c.Store.ResizeVM(ctx, v)
 	}
-	if running { // start it again even when the resize failed, so a failure costs only a reboot
+	if running { // start it again even when the resize failed; a size the Host can't boot leaves it stopped
 		err = errors.Join(err, c.VMs.Start(ctx, v.Name))
 	}
 	return err
