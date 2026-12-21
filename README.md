@@ -100,3 +100,12 @@ ssh boxcrate share show web           # visibility, port and URLs
 - With a NetBird pre-shared key, NetBird's shared proxy can't reach VMs, so HTTPS on NetBird and the NetBird Publisher don't work.
 - Tailscale may give a device an address inside NetBird's range; a machine on both Meshes can't reach that device over Tailscale.
 - There is no uninstall. Setup changes UFW, adds two systemd units and may change a NetBird account setting.
+
+## Agent skill
+
+[`skills/boxcrate/SKILL.md`](skills/boxcrate/SKILL.md) teaches an AI agent to drive boxcrate over SSH. Every release tag versions it. Install it at the newest release your boxcrate checkout contains (`git describe --tags --abbrev=0`):
+
+- With [skills.sh](https://skills.sh): `npx skills add ianmurrays/boxcrate@<tag> --skill boxcrate`
+- As a Claude Code plugin: `/plugin marketplace add ianmurrays/boxcrate#<tag>`, then `/plugin install boxcrate@boxcrate`
+
+Leave out the tag to follow `main`.
