@@ -10,7 +10,7 @@ import (
 
 func TestUserData(t *testing.T) {
 	script := "#!/bin/sh\necho 'a: b' \"#x\"\n"
-	ud := UserData([]string{"ssh-ed25519 AAAA1", "ssh-ed25519 AAAA2"}, script)
+	ud := UserData([]string{"ssh-ed25519 AAAA1", "ssh-ed25519 AAAA2"}, script, false)
 
 	doc, ok := strings.CutPrefix(ud, "#cloud-config\n")
 	if !ok {
@@ -45,7 +45,27 @@ func TestUserData(t *testing.T) {
 		t.Errorf("runcmd %v", c.Runcmd)
 	}
 
-	if ud := UserData(nil, ""); strings.Contains(ud, "runcmd") || strings.Contains(ud, "write_files") {
+	if ud := UserData(nil, "", false); strings.Contains(ud, "runcmd") || strings.Contains(ud, "write_files") || strings.Contains(ud, "docker") {
 		t.Errorf("no script, but %q", ud)
+	}
+}
+
+func TestUserDataDocker(t *testing.T) {
+	doc, _ := strings.CutPrefix(UserData(nil, "#!/bin/sh\n", true), "#cloud-config\n")
+	var c struct {
+		Packages []string   `json:"packages"`
+		Runcmd   [][]string `json:"runcmd"`
+	}
+	if err := json.Unmarshal([]byte(doc), &c); err != nil {
+		t.Fatal(err)
+	}
+	// sshd alone, so a failed Docker install can't take it down.
+	if !slices.Equal(c.Packages, []string{"openssh-server"}) {
+		t.Errorf("packages %v", c.Packages)
+	}
+	// Docker first, so the setup script can already use it as ubuntu.
+	want := [][]string{{"sh", "-c", DockerInstall}, {"/var/lib/boxcrate/setup-script"}}
+	if !slices.EqualFunc(c.Runcmd, want, slices.Equal) {
+		t.Errorf("runcmd %v", c.Runcmd)
 	}
 }
