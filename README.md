@@ -103,7 +103,7 @@ sudo boxcrate upgrade             # download, check the signature, restart the d
 sudo boxcrate upgrade --rollback  # go back to the binary and database from before the last upgrade
 ```
 
-`upgrade` checks the release's `checksums.txt` against a signing key built into boxcrate. It restarts the daemon, which drops open SSH sessions to the Lobby and VMs and takes URLs down for a few seconds. VMs keep running. A rollback also loses changes made since the upgrade, such as new VMs, because it restores the old database.
+`upgrade` checks the release's `checksums.txt` against a signing key built into boxcrate. It restarts the daemon, which drops open SSH sessions to the Lobby and VMs and takes URLs down for a few seconds. VMs keep running. A rollback restores the old database, so it forgets changes made since the upgrade: VMs created since keep running in Incus but leave `ls` (remove them with `incus delete --force <name>`), and VMs removed since come back in `ls` without an instance.
 
 The daemon asks GitHub for the latest release every 6 hours. To turn that off, set `"update_check": false` in `/etc/boxcrate/config.json` and restart the daemon.
 

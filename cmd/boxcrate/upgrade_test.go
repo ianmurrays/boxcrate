@@ -56,6 +56,22 @@ func TestUpgradeAndRollback(t *testing.T) {
 	}
 }
 
+func TestRestoreRefusesWithoutDatabaseBackup(t *testing.T) {
+	dir := t.TempDir()
+	u := &upgrader{exe: filepath.Join(dir, "boxcrate"), db: filepath.Join(dir, "boxcrate.db")}
+	u.systemctl = func(args ...string) error { t.Errorf("systemctl %v called", args); return nil }
+	os.WriteFile(u.exe, []byte("new"), 0o755)
+	os.WriteFile(u.exe+".prev", []byte("old"), 0o755) // the database copy failed partway through install
+	os.WriteFile(u.db, []byte("live db"), 0o600)
+
+	if err := u.restore(); err == nil {
+		t.Fatal("restore without boxcrate.db.prev succeeded")
+	}
+	if read(t, u.db) != "live db" || read(t, u.exe) != "new" {
+		t.Fatal("refused restore changed files")
+	}
+}
+
 func TestInstallStartsDaemonAgainWhenSwapFails(t *testing.T) {
 	dir := t.TempDir()
 	u := &upgrader{exe: filepath.Join(dir, "missing"), db: filepath.Join(dir, "boxcrate.db")}

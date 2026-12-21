@@ -57,8 +57,8 @@ func runUpgrade(args []string) error {
 	u := &upgrader{exe: exe, db: filepath.Join(cfg.StateDir, "boxcrate.db"), systemctl: systemctl, settle: 5 * time.Second}
 
 	if *rollback {
-		if _, err := os.Stat(u.exe + ".prev"); err != nil {
-			return fmt.Errorf("nothing to roll back to: %w", err)
+		if err := u.canRestore(); err != nil {
+			return err
 		}
 		if !*yes && !confirm("Roll back to the binary and database from before the last upgrade? Changes since then are lost. "+restartWarning) {
 			return errors.New("cancelled")
@@ -160,13 +160,27 @@ func (u *upgrader) install(bin []byte) error {
 	})
 }
 
+// canRestore checks that a full backup exists: restoring a binary without its database would
+// leave the old binary on a newer schema, or with no database at all.
+func (u *upgrader) canRestore() error {
+	for _, f := range []string{u.exe, u.db} {
+		if _, err := os.Stat(f + ".prev"); err != nil {
+			return fmt.Errorf("nothing to roll back to: %w", err)
+		}
+	}
+	return nil
+}
+
 func (u *upgrader) restore() error {
+	if err := u.canRestore(); err != nil {
+		return err
+	}
 	return u.whileStopped(func() error {
 		for _, f := range u.dbFiles() {
 			if err := copyIfExists(f+".prev", f); err != nil {
 				return err
 			}
-			if _, err := os.Stat(f + ".prev"); errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(f + ".prev"); f != u.db && errors.Is(err, os.ErrNotExist) {
 				// A WAL file the backup didn't have belongs to the newer database.
 				if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 					return err
