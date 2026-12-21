@@ -55,7 +55,7 @@ Give a setup script to install what the task needs. It runs once, as root, at fi
 ssh boxcrate@boxcrate new myvm --setup-script /dev/stdin --json < setup.sh
 ```
 
-`new` returns once the VM has started, before it can take SSH: cloud-init first updates packages and installs sshd. While `ssh myvm@boxcrate` fails with "not reachable over SSH (still booting?)", retry every 10 seconds for up to 5 minutes. The setup script may still be running after SSH works: `ssh myvm@boxcrate cloud-init status --wait` blocks until it is done.
+`new` returns once the VM has started, before it can take SSH: cloud-init first updates packages and installs sshd. Until then `ssh myvm@boxcrate` fails with errors such as `has no IPv4 address yet`, `read host key` or `not reachable over SSH (still booting?)`: retry every 10 seconds for up to 5 minutes. Stop at once on `is stopped` or `missing from the VM backend`. The setup script may still be running after SSH works: `ssh myvm@boxcrate cloud-init status --wait` blocks until it is done, then exits 0 when it finished, 2 when it finished with warnings, and 1 when it failed.
 
 ## Work in a VM
 
