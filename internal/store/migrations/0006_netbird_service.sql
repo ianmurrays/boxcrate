@@ -1,0 +1,1 @@
+ALTER TABLE vms ADD COLUMN netbird_service_id TEXT NOT NULL DEFAULT '';
