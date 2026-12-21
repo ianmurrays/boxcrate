@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net"
@@ -102,22 +103,28 @@ func TestPassthroughPTYAndResize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out strings.Builder
-	s.Stdout = &out
+	stdout, _ := s.StdoutPipe()
 	if err := s.RequestPty("xterm-256color", 24, 80, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Shell(); err != nil {
 		t.Fatal(err)
 	}
+	r := bufio.NewReader(stdout)
+	// Resize only after the fake VM printed its PTY: gliderlabs/ssh's Pty() races a window-change.
+	first, err := r.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.WindowChange(50, 120); err != nil {
 		t.Fatal(err)
 	}
 
+	rest, _ := io.ReadAll(r)
 	err = s.Wait()
 
-	if err != nil || out.String() != "pty xterm-256color 80x24\r\nresize 120x50\r\n" {
-		t.Fatalf("err %v, stdout %q", err, out.String())
+	if out := first + string(rest); err != nil || out != "pty xterm-256color 80x24\r\nresize 120x50\r\n" {
+		t.Fatalf("err %v, stdout %q", err, out)
 	}
 }
 
