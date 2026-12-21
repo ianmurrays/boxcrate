@@ -43,7 +43,7 @@ The `help --json` output lists every command with its usage; read it before your
  "visibility": "private"}
 ```
 
-`public_url` and `netbird_https_url` appear only when the VM has one. `netbird_https_url` is on the internet, behind a NetBird login. `ls --json` prints a list of these.
+`public_url` and `netbird_https_url` appear only when the VM has one. `netbird_https_url` is on the internet, behind a NetBird login while the VM is private. `ls --json` prints a list of these.
 
 ## Create a VM
 
@@ -66,7 +66,7 @@ ssh boxcrate@boxcrate new myvm --setup-script /dev/stdin --json < setup.sh
 
 ## URLs
 
-Each VM's **Private URLs** proxy to one port in the VM, 8000 by default. They are not on the internet, but anyone the Owner's Mesh policy lets in can reach them, such as every member of their tailnet: give a service its own login when it must stay private. A service listening on `localhost` in the VM is enough.
+Each VM's **Private URLs** proxy to one port in the VM, 8000 by default. They are not on the internet, but anyone the Owner's Mesh policy lets in can reach them, such as every member of their tailnet: give a service its own login when it must stay private. Once the VM is public, its `public_url` serves the port to anyone, and that URL can be one of these same addresses: the Tailscale Private URL with Funnel, `netbird_https_url` without its login with NetBird. A service listening on `localhost` in the VM is enough.
 
 - Change the port: `ssh boxcrate@boxcrate share port myvm 3000 --json`. On a public VM this also changes what the Public URL serves on the internet: ask the Owner first.
 - A Tailscale Private URL (HTTPS) also serves ports 3000 to 9999 directly: `https://vm1.example.ts.net:5173`. A NetBird Private URL is plain HTTP.
