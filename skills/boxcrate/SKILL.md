@@ -80,6 +80,10 @@ A **Public URL** puts the VM's port on the open internet, for anyone with the li
 - `cp myvm [newname] --json` copies a VM, running or stopped, with its disk, size and port. The copy starts private. Copy before a risky change you may want to undo.
 - `rm myvm [more...] --json` deletes VMs and their disks at once, with no prompt and no undo. Remove only VMs you created in this task, or ones the Owner named. When `rm` fails partway, its error says to run `rm` again, which finishes the job.
 
+## Version
+
+`version --json` prints `{"running": "v0.9.0", "latest": "v0.10.0", "update_available": true}`. `latest` is `""` until the daemon has checked GitHub, or when the Owner turned the check off. When an update is available, tell the Owner: only they can upgrade, by running `sudo boxcrate upgrade` on the Host, and it drops every open SSH session. Without `--json`, `help`, `ls` and `version` print that notice on stderr.
+
 ## SSH keys
 
 `key ls`, `key add` and `key rm` manage the Owner's keys, which both let into the Lobby and go into new VMs. Change them only when the Owner asks.

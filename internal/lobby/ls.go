@@ -45,5 +45,6 @@ func runLs(c *Call) error {
 			fmt.Fprintf(tw, "%s\t%s\t%d\t%dGiB\t%dGiB\t%d\t%s\t%s\t%s\n", v.Name, v.State, v.CPU, v.MemoryGiB, v.DiskGiB, v.Port, v.Visibility, v.SSH, strings.Join(urls, " "))
 		}
 		tw.Flush()
+		c.updateNotice()
 	})
 }

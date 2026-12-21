@@ -11,6 +11,8 @@ on:
 permissions:
   contents: write
   pull-requests: read
+  id-token: write # attestations: Sigstore certificate
+  attestations: write
 
 concurrency:
   group: release
@@ -26,7 +28,11 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-      - name: Tag and release
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Pick the version
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.workflow_run.head_sha }}
@@ -45,4 +51,22 @@ jobs:
             elif grep -qx 'release:minor' <<<"$labels"; then next="v$major.$((minor + 1)).0"
             else next="v$major.$minor.$((patch + 1))"; fi
           fi
-          gh release create "$next" --target "$SHA" --title "$next" --generate-notes
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+      # Everything is built and signed before the release exists, so a failure leaves no release
+      # without binaries for Lobbies to announce.
+      - name: Build and sign
+        if: steps.version.outputs.next
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: scripts/build-release.sh "${{ steps.version.outputs.next }}"
+      - uses: actions/attest-build-provenance@v4
+        if: steps.version.outputs.next
+        with:
+          subject-path: dist/boxcrate-linux-*
+      - name: Release
+        if: steps.version.outputs.next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          NEXT: ${{ steps.version.outputs.next }}
+        run: gh release create "$NEXT" dist/* --target "$SHA" --title "$NEXT" --generate-notes

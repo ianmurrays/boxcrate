@@ -12,16 +12,21 @@ Your laptop needs nothing but `ssh` and a Mesh client. The daemon runs on a **Li
 
 ## Install
 
-### 1. Build
+### 1. Download
 
-You need Go 1.27.4 or newer. You can build on any machine and copy the binary to the Host:
+Every [release](https://github.com/ianmurrays/boxcrate/releases) has binaries for `linux/amd64` and `linux/arm64`. On the Host:
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o boxcrate ./cmd/boxcrate
-scp boxcrate host:/tmp/ && ssh host 'sudo install /tmp/boxcrate /usr/local/bin/'
+arch=$(dpkg --print-architecture)   # amd64 or arm64
+base=https://github.com/ianmurrays/boxcrate/releases/latest/download
+curl -fLO "$base/boxcrate-linux-$arch" -fLO "$base/checksums.txt"
+sha256sum --ignore-missing -c checksums.txt
+sudo install "boxcrate-linux-$arch" /usr/local/bin/boxcrate
 ```
 
-Leave the binary where you put it: the systemd unit runs it from the path it had when you ran setup.
+To check that GitHub Actions built the binary from this repo, run `gh attestation verify boxcrate-linux-$arch --repo ianmurrays/boxcrate`.
+
+Leave the binary where you put it: the systemd unit runs it from the path it had when you ran setup. To build from source instead, use Go 1.27.4 or newer: `CGO_ENABLED=0 go build -o boxcrate ./cmd/boxcrate`. `upgrade` won't replace a source build without `--force`.
 
 ### 2. Gather credentials
 
@@ -89,6 +94,19 @@ ssh boxcrate share set-private web    # take it away
 ssh boxcrate share show web           # visibility, port and URLs
 ```
 
+## Upgrade
+
+The Lobby tells you when a newer release exists, on stderr under `ssh boxcrate help` and `ssh boxcrate ls`. `ssh boxcrate version` shows it too. To upgrade, run this on the Host:
+
+```sh
+sudo boxcrate upgrade             # download, check the signature, restart the daemon
+sudo boxcrate upgrade --rollback  # go back to the binary and database from before the last upgrade
+```
+
+`upgrade` checks the release's `checksums.txt` against a signing key built into boxcrate. It restarts the daemon, which drops open SSH sessions to the Lobby and VMs and takes URLs down for a few seconds. VMs keep running. A rollback restores the old database, so it forgets changes made since the upgrade: VMs created since keep running in Incus but leave `ls` (remove them with `incus delete --force <name>`), and VMs removed since come back in `ls` without an instance.
+
+The daemon asks GitHub for the latest release every 6 hours. To turn that off, set `"update_check": false` in `/etc/boxcrate/config.json` and restart the daemon.
+
 ## Troubleshooting
 
 - **`ssh` to the Lobby hangs at `Connecting to ... port 22`.** The Mesh can't reach the device. On NetBird, check that a policy lets your device's group reach `boxcrate`, and that boxcrate's pre-shared key matches your devices'. If you stopped using one, run setup again and answer `none`.
@@ -104,7 +122,7 @@ ssh boxcrate share show web           # visibility, port and URLs
 
 ## Agent skill
 
-[`skills/boxcrate/SKILL.md`](skills/boxcrate/SKILL.md) teaches an AI agent to drive boxcrate over SSH. Every release tag versions it. Install it at the newest release your boxcrate checkout contains (`git describe --tags --abbrev=0`):
+[`skills/boxcrate/SKILL.md`](skills/boxcrate/SKILL.md) teaches an AI agent to drive boxcrate over SSH. Every release tag versions it. Install it at the release your Host runs (`ssh boxcrate version`):
 
 - With [skills.sh](https://skills.sh): `npx skills add ianmurrays/boxcrate@<tag> --skill boxcrate`
 - As a Claude Code plugin: `/plugin marketplace add ianmurrays/boxcrate#<tag>`, then `/plugin install boxcrate@boxcrate`

@@ -35,6 +35,8 @@ type Options struct {
 	VMKey gossh.Signer
 	// Publisher gives VMs their Public URL; nil when the install has none.
 	Publisher publish.Publisher
+	// LatestVersion returns the newest release's tag, or "" when unknown. Nil means unknown.
+	LatestVersion func() string
 	// NetBirdProxy, when set with NetBirdProxyDomain and a NetBird Mesh, gives every VM an HTTPS
 	// URL as a NetBird proxy service at <vm>.<NetBirdProxyDomain>, behind NetBird SSO. Set without
 	// them, it deletes the services VMs got before NetBird or its proxy domain was turned off.
@@ -72,7 +74,7 @@ func Start(ctx context.Context, o Options) (*Daemon, error) {
 	if o.NetBirdProxy != nil && o.NetBirdProxyDomain != "" && hasNetBirdMesh(o.Meshes) {
 		vms.proxyDomain = o.NetBirdProxyDomain
 	}
-	deps := lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL}
+	deps := lobby.Deps{Store: o.Store, VMs: o.VMs, VMKey: o.VMKey, Devices: vms, HTTPSURL: vms.httpsURL, LatestVersion: o.LatestVersion}
 	if o.Publisher != nil {
 		vms.pub = &publication{p: o.Publisher, vms: vms, urls: map[string]string{}}
 		deps.Publisher = vms.pub // only when set: a nil *publication would not be a nil interface

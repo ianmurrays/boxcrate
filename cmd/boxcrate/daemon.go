@@ -5,10 +5,13 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/ianmurrays/boxcrate/internal/config"
 	"github.com/ianmurrays/boxcrate/internal/daemon"
@@ -16,6 +19,7 @@ import (
 	"github.com/ianmurrays/boxcrate/internal/mesh/netbird"
 	"github.com/ianmurrays/boxcrate/internal/mesh/tailscale"
 	"github.com/ianmurrays/boxcrate/internal/publish"
+	"github.com/ianmurrays/boxcrate/internal/release"
 	"github.com/ianmurrays/boxcrate/internal/store"
 	"github.com/ianmurrays/boxcrate/internal/vm/incusvm"
 )
@@ -90,15 +94,38 @@ func runDaemon(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var latest atomic.Value // string
+	latest.Store("")
+	if cfg.UpdateCheckOn() && release.Version != "dev" {
+		go checkLatest(ctx, &latest)
+	}
 	// Before Start: once the Lobby serves, a new VM's state may exist before the store has it.
 	pruneState(ctx, cfg.StateDir, st)
-	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, Publisher: pub, NetBirdProxy: proxy, NetBirdProxyDomain: proxyDomain})
+	d, err := daemon.Start(ctx, daemon.Options{Store: st, VMs: vms, Meshes: meshes, OwnerKeys: cfg.OwnerKeys, HostKey: hostKey, VMKey: vmKey, Publisher: pub, LatestVersion: func() string { return latest.Load().(string) }, NetBirdProxy: proxy, NetBirdProxyDomain: proxyDomain})
 	if err != nil {
 		return err
 	}
 	log.Printf("boxcrate: Lobby is up")
 	<-ctx.Done()
 	return d.Close()
+}
+
+// checkLatest stores the latest release's tag in latest now and every 6 hours. A failure is
+// only logged and keeps the last tag it found.
+func checkLatest(ctx context.Context, latest *atomic.Value) {
+	c := &http.Client{Timeout: 30 * time.Second}
+	for {
+		if tag, err := release.Latest(ctx, c); err != nil {
+			log.Printf("boxcrate: check for a new release: %v", err)
+		} else {
+			latest.Store(tag)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(6 * time.Hour):
+		}
+	}
 }
 
 // pruneState deletes the Mesh state of devices whose VM is gone, such as one removed while its
