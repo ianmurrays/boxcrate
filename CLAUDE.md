@@ -26,7 +26,7 @@ Leave out what `help --json` already shows. Write down the gotchas `help` doesn'
 
 ## Releases
 
-Every merge to `main` is a release: `.github/workflows/release.yml` tags it and publishes a GitHub release. The tag versions boxcrate and its agent skill together, so leave version numbers and tags to the workflow. A merge is a patch release by default. Label the PR before merging:
+Every merge to `main` is a release once CI passes on it: `.github/workflows/release.yml` tags it and publishes a GitHub release. The tag versions boxcrate and its agent skill together, so leave version numbers and tags to the workflow. A merge is a patch release by default. Label the PR before merging:
 
 - `release:minor` when it adds or changes something an Owner or their agent sees, such as a Lobby command or its `--json` output.
 - `release:major` when it breaks something they rely on (from v1.0.0 on).
