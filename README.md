@@ -102,7 +102,7 @@ ssh boxcrate share show web           # visibility, port and URLs
 
 ## Agent skill
 
-[`skills/boxcrate/SKILL.md`](skills/boxcrate/SKILL.md) teaches an AI agent to drive boxcrate over SSH. Every release tag versions it. Install it at the tag your boxcrate checkout is on (`git describe --tags`):
+[`skills/boxcrate/SKILL.md`](skills/boxcrate/SKILL.md) teaches an AI agent to drive boxcrate over SSH. Every release tag versions it. Install it at the newest release your boxcrate checkout contains (`git describe --tags --abbrev=0`):
 
 - With [skills.sh](https://skills.sh): `npx skills add ianmurrays/boxcrate@<tag> --skill boxcrate`
 - As a Claude Code plugin: `/plugin marketplace add ianmurrays/boxcrate#<tag>`, then `/plugin install boxcrate@boxcrate`
