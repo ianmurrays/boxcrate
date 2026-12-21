@@ -12,6 +12,8 @@ boxcrate hands out sandboxed VMs over SSH and gives each VM URLs for the service
 
 Write the Lobby as `boxcrate@boxcrate`, never bare `ssh boxcrate`: bare SSH sends the local user name, and a VM named after that user takes the connection instead of the Lobby.
 
+`boxcrate` is the host name on Tailscale. On NetBird it is `boxcrate.netbird.cloud`, or `boxcrate.` followed by the Owner's own NetBird domain: write `boxcrate@boxcrate.netbird.cloud` and `<vm>@boxcrate.netbird.cloud` there. The examples below use the Tailscale name.
+
 ## Check the install first
 
 Before any other command, run:
