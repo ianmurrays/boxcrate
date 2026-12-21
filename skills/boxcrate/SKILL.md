@@ -68,11 +68,11 @@ ssh boxcrate@boxcrate new myvm --setup-script /dev/stdin --json < setup.sh
 
 Each VM's **Private URLs** proxy to one port in the VM, 8000 by default. They are not on the internet, but anyone the Owner's Mesh policy lets in can reach them, such as every member of their tailnet: give a service its own login when it must stay private. A service listening on `localhost` in the VM is enough.
 
-- Change the port: `ssh boxcrate@boxcrate share port myvm 3000 --json`.
+- Change the port: `ssh boxcrate@boxcrate share port myvm 3000 --json`. On a public VM this also changes what the Public URL serves on the internet: ask the Owner first.
 - A Tailscale Private URL (HTTPS) also serves ports 3000 to 9999 directly: `https://vm1.example.ts.net:5173`. A NetBird Private URL is plain HTTP.
 - "boxcrate: nothing answered on port N" means no service answered on that port, or the VM is stopped or still booting: the text after the colon says which.
 
-A **Public URL** puts the VM's port on the open internet, for anyone with the link. Ask the Owner before you run `share set-public myvm`, and name the VM and the port. `share set-private myvm` takes it off at once. `share show myvm --json` shows the port, the visibility and every URL. An install with no Publisher can't make VMs public; say so to the Owner rather than looking for another way. After `set-public`, check that `public_url` is in the output: it is missing when publishing failed.
+A **Public URL** puts the VM's port on the open internet, for anyone with the link. Ask the Owner before you run `share set-public myvm`, and name the VM and the port. `share set-private myvm` takes it off: at once with Tailscale Funnel, and within a couple of minutes with NetBird. If `set-private` exits non-zero, the URL may still be open: tell the Owner. `share show myvm --json` shows the port, the visibility and every URL. An install with no Publisher can't make VMs public; say so to the Owner rather than looking for another way. A failed `set-public` exits non-zero with `publish myvm: ...` and prints no JSON.
 
 ## Copy and remove
 
