@@ -29,7 +29,7 @@ JSON output means the install works. Any other result: stop, tell the Owner whic
 | SSH says | Cause | Tell the Owner |
 |---|---|---|
 | `Could not resolve hostname boxcrate` | No install yet, this device is not on the install's Mesh, or the install has another host name. | Set up a Host, a Linux machine with KVM, with `sudo boxcrate setup`; or join this device to the Mesh; or give the host name. |
-| `Host key verification failed.` | This device has never connected to the Lobby under this host name, so SSH has no key to check it against. | Connect once by hand with `ssh boxcrate@boxcrate help` and accept the Lobby's host key. |
+| `Host key verification failed.` | This device has never connected to the Lobby under this host name, so SSH has no key to check it against. | Connect once by hand with `ssh boxcrate@boxcrate help` and accept the Lobby's host key. If SSH also printed `REMOTE HOST IDENTIFICATION HAS CHANGED`, the Lobby's key changed: confirm the Host was reinstalled, then remove the old key with `ssh-keygen -R boxcrate`. |
 | `Connection timed out` or `Connection refused` | The Host is off, the boxcrate daemon is not running, or the Mesh can't reach the Lobby: no Mesh policy lets this device in, or, on NetBird, the pre-shared key differs. | Start the Host, check `systemctl status boxcrate` on it, or fix the Mesh policy as the Troubleshooting section of boxcrate's README says. |
 | `Permission denied (publickey)` | This device's SSH key is not one of the Owner's keys. | From a device that already has access, run `ssh boxcrate@boxcrate key add` with this device's public key. |
 
