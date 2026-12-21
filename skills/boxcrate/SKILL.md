@@ -12,7 +12,7 @@ boxcrate hands out sandboxed VMs over SSH and gives each VM URLs for the service
 
 Write the Lobby as `boxcrate@boxcrate`, never bare `ssh boxcrate`: bare SSH sends the local user name, and a VM named after that user takes the connection instead of the Lobby.
 
-`boxcrate` is the host name on Tailscale. On NetBird it is `boxcrate.netbird.cloud`, or `boxcrate.` followed by the Owner's own NetBird domain: write `boxcrate@boxcrate.netbird.cloud` and `<vm>@boxcrate.netbird.cloud` there. The examples below use the Tailscale name.
+`boxcrate` is the host name on Tailscale. On NetBird it is `boxcrate.netbird.cloud`, or `boxcrate.` followed by the Owner's own NetBird domain: write `boxcrate@boxcrate.netbird.cloud` and `<vm>@boxcrate.netbird.cloud` there. The examples below use the Tailscale name; on NetBird, run them, and the check below, with the NetBird name. The `ssh` field in the Lobby's JSON always says `<vm>@boxcrate`, whatever the Mesh.
 
 ## Check the install first
 
@@ -27,7 +27,8 @@ JSON output means the install works. Any other result: stop, tell the Owner whic
 | SSH says | Cause | Tell the Owner |
 |---|---|---|
 | `Could not resolve hostname boxcrate` | No install yet, this device is not on the install's Mesh, or the install has another host name. | Set up a Host, a Linux machine with KVM, with `sudo boxcrate setup`; or join this device to the Mesh; or give the host name. |
-| `Connection timed out` or `Connection refused` | The Host is off, or the boxcrate daemon is not running. | Start the Host, or check `systemctl status boxcrate` on it. |
+| `Host key verification failed.` | This device has never connected to the Lobby under this host name, so SSH has no key to check it against. | Connect once by hand with `ssh boxcrate@boxcrate help` and accept the Lobby's host key. |
+| `Connection timed out` or `Connection refused` | The Host is off, the boxcrate daemon is not running, or the Mesh can't reach the Lobby: no Mesh policy lets this device in, or, on NetBird, the pre-shared key differs. | Start the Host, check `systemctl status boxcrate` on it, or fix the Mesh policy as the Troubleshooting section of boxcrate's README says. |
 | `Permission denied (publickey)` | This device's SSH key is not one of the Owner's keys. | From a device that already has access, run `ssh boxcrate@boxcrate key add` with this device's public key. |
 
 ## Commands
