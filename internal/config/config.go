@@ -36,7 +36,8 @@ const (
 //	  "owner_keys": ["ssh-ed25519 AAAA... me@laptop"],
 //	  "tailscale": {"enabled": true, "tag": "tag:boxcrate"},
 //	  "netbird": {"enabled": true, "management_url": "https://api.netbird.io", "proxy_domain": "prx.example.com"},
-//	  "publisher": "tailscale-funnel"
+//	  "publisher": "tailscale-funnel",
+//	  "update_check": false
 //	}
 //
 // publisher is "" (no Publisher: no VM can be public), "tailscale-funnel" or "netbird". An
@@ -48,7 +49,12 @@ type Config struct {
 	Tailscale   Tailscale `json:"tailscale"`
 	NetBird     NetBird   `json:"netbird"`
 	Publisher   string    `json:"publisher"`
+	// UpdateCheck, on unless false, has the daemon ask GitHub every 6 hours for the latest release.
+	UpdateCheck *bool `json:"update_check,omitempty"`
 }
+
+// UpdateCheckOn reports whether update_check is on: it is unless set to false.
+func (c *Config) UpdateCheckOn() bool { return c.UpdateCheck == nil || *c.UpdateCheck }
 
 // NetBird needs the account setting peer_hostname_collision_rejected turned on, or every
 // device fails to join with a suffixed name.

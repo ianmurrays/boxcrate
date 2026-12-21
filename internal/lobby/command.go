@@ -49,6 +49,8 @@ type Deps struct {
 	Publisher Publisher
 	// HTTPSURL returns the VM's NetBird HTTPS URL, or "" if it has none. Nil means none.
 	HTTPSURL func(vm string) string
+	// LatestVersion returns the newest release's tag, or "" when unknown. Nil means unknown.
+	LatestVersion func() string
 }
 
 // Call is one run of a command.
