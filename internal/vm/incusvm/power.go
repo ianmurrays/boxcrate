@@ -2,6 +2,9 @@ package incusvm
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"strconv"
 
 	"github.com/lxc/incus/v6/shared/api"
 
@@ -39,4 +42,30 @@ func (b *Backend) Stop(ctx context.Context, name string) error {
 // Restart forces the VM off and starts it again: restart is for a stuck VM, which ignores ACPI.
 func (b *Backend) Restart(ctx context.Context, name string) error {
 	return b.setState(ctx, name, api.InstanceStatePut{Action: "restart", Force: true})
+}
+
+func (b *Backend) Resize(ctx context.Context, name string, cpu, memoryGiB, diskGiB int) error {
+	inst, etag, err := b.c.GetInstance(name)
+	if api.StatusErrorCheck(err, 404) {
+		return vm.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	root := inst.Devices["root"]
+	if root == nil { // inherited from the profile: give the instance its own, as Create does
+		root = maps.Clone(inst.ExpandedDevices["root"])
+		if root == nil {
+			return fmt.Errorf("instance %q has no root disk", name)
+		}
+		inst.Devices["root"] = root
+	}
+	root["size"] = fmt.Sprintf("%dGiB", diskGiB)
+	inst.Config["limits.cpu"] = strconv.Itoa(cpu)
+	inst.Config["limits.memory"] = fmt.Sprintf("%dGiB", memoryGiB)
+	op, err := b.c.UpdateInstance(name, inst.Writable(), etag)
+	if err != nil {
+		return err
+	}
+	return op.WaitContext(ctx)
 }

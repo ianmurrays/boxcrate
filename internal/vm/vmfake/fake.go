@@ -32,6 +32,8 @@ type Backend struct {
 	FailAfterCreate error
 	// FailAfterCopy, when set, makes Copy create the copy and then return it, like a failed start.
 	FailAfterCopy error
+	// FailResize, when set, makes Resize return it without resizing the VM.
+	FailResize error
 }
 
 type sshd struct {

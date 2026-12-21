@@ -44,6 +44,9 @@ type Backend interface {
 	Start(ctx context.Context, name string) error
 	Stop(ctx context.Context, name string) error
 	Restart(ctx context.Context, name string) error
+	// Resize sets a stopped VM's vCPUs, memory and root disk size. The disk only grows. It returns
+	// ErrNotFound for a missing VM.
+	Resize(ctx context.Context, name string, cpu, memoryGiB, diskGiB int) error
 	// Copy copies the VM src, running or stopped, to a new VM dst from a storage snapshot, without
 	// stopping src, and starts the copy. The copy gets its own machine-id, SSH host keys and IP
 	// address. It returns ErrNotFound for a missing src.
