@@ -70,7 +70,7 @@ Each VM's **Private URLs** proxy to one port in the VM, 8000 by default. They ar
 
 - Change the port: `ssh boxcrate@boxcrate share port myvm 3000 --json`. On a public VM this also changes what the Public URL serves on the internet: ask the Owner first.
 - A Tailscale Private URL (HTTPS) also serves ports 3000 to 9999 directly: `https://vm1.example.ts.net:5173`. A NetBird Private URL is plain HTTP.
-- "boxcrate: nothing answered on port N" means no service answered on that port, or the VM is stopped or still booting: read `state` from `share show myvm --json` to tell which.
+- "boxcrate: nothing answered on port N" means no service answered on that port, or the VM is stopped or still booting. `state` in `share show myvm --json` says `stopped` for a stopped VM; a VM that is `running` but refuses `ssh myvm@boxcrate` is still booting.
 
 A **Public URL** puts the VM's port on the open internet, for anyone with the link. Ask the Owner before you run `share set-public myvm`, and name the VM and the port. `share set-private myvm` takes it off: at once with Tailscale Funnel, and after a delay with NetBird: confirm the URL asks for a NetBird login before you tell the Owner it is closed. If `set-private` exits non-zero, the URL may still be open: tell the Owner. `share show myvm --json` shows the port, the visibility and every URL. An install with no Publisher can't make VMs public; say so to the Owner rather than looking for another way. A failed `set-public` exits non-zero with `publish myvm: ...` and prints no JSON.
 
