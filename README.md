@@ -63,6 +63,7 @@ ssh boxcrate ls                       # VMs, state, size, URLs and which are dow
 ssh web@boxcrate                      # shell in the VM as ubuntu, passwordless sudo
 ssh web@boxcrate 'docker ps'          # one command, exit status passed back; scp, rsync and -L work too
 ssh boxcrate stop web                 # also start, restart
+ssh boxcrate resize web --cpu 4 --memory 8 --disk 40   # restarts it if running; the disk only grows
 ssh boxcrate cp web web2              # copy-on-write copy with its own IP and machine-id; starts private
 ssh boxcrate rm web web2              # also removes its Mesh Devices and Public URL
 ssh boxcrate key add < ~/.ssh/id_ed25519.pub   # also key rm <fingerprint>, key ls

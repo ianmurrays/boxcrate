@@ -51,6 +51,18 @@ func (s *Store) VMs(ctx context.Context) ([]VM, error) {
 	return out, rows.Err()
 }
 
+// ResizeVM records a VM's new size, or returns ErrNotFound.
+func (s *Store) ResizeVM(ctx context.Context, v VM) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE vms SET cpu = ?, memory_gib = ?, disk_gib = ? WHERE name = ?`, v.CPU, v.MemoryGiB, v.DiskGiB, v.Name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteVM removes a VM, or returns ErrNotFound.
 func (s *Store) DeleteVM(ctx context.Context, name string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM vms WHERE name = ?`, name)
