@@ -12,6 +12,8 @@ boxcrate hands out sandboxed VMs over SSH and gives each VM URLs for the service
 
 Write the Lobby as `boxcrate@boxcrate`, never bare `ssh boxcrate`: bare SSH sends the local user name, and a VM named after that user takes the connection instead of the Lobby.
 
+`<vm>` must name a VM that exists. Any other user name, such as a typo or a VM already removed, reaches the Lobby, which runs a command named like a Lobby command there: `ssh typo@boxcrate rm build` deletes the VM `build`. Take VM names from the output of `new` or `ls --json`.
+
 `boxcrate` is the host name on Tailscale. On NetBird it is `boxcrate.netbird.cloud`, or `boxcrate.` followed by the Owner's own NetBird domain: write `boxcrate@boxcrate.netbird.cloud` and `<vm>@boxcrate.netbird.cloud` there. The examples below use the Tailscale name; on NetBird, run them, and the check below, with the NetBird name. The `ssh` field in the Lobby's JSON always says `<vm>@boxcrate`, whatever the Mesh.
 
 ## Check the install first
