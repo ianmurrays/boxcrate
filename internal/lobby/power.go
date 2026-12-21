@@ -46,6 +46,7 @@ func runPower(c *Call, cmd Command, act func(vm.Backend, string) func(context.Co
 		return usageError(cmd)
 	}
 	name := c.Args[0]
+	defer c.Devices.Lock(name)() // so a stop can't land inside a resize, which would start the VM again
 	// Only VMs in the store are boxcrate's; never touch another Incus instance.
 	if _, err := c.Store.VM(c.Ctx, name); errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("no vm %q", name)
