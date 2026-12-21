@@ -30,7 +30,7 @@ const Repo = "ianmurrays/boxcrate"
 // private key is the RELEASE_SIGNING_KEY secret. To rotate, add the new key in a release signed
 // with the old one, then drop the old key in the next.
 var PublicKeys = []string{
-	"oA7c5jzd7Uu6znXuYGhbw8pSvPutomA6LD403z7fkoM=",
+	"/dYyzAHluMllUj/UyeNC/9s+xaTbP/Pjh2USBLBSHiw=",
 }
 
 // The URLs releases are read from; tests point them at a fake server.
