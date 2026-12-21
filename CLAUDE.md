@@ -23,3 +23,10 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - `boxcrate setup`, the systemd unit, or any SSH error the skill's "Check the install first" table lists.
 
 Leave out what `help --json` already shows. Write down the gotchas `help` doesn't show.
+
+## Releases
+
+Every merge to `main` is a release: `.github/workflows/release.yml` tags it and publishes a GitHub release. The tag versions boxcrate and its agent skill together, so leave version numbers and tags to the workflow. A merge is a patch release by default. Label the PR before merging:
+
+- `release:minor` when it adds or changes something an Owner or their agent sees, such as a Lobby command or its `--json` output.
+- `release:major` when it breaks something they rely on (from v1.0.0 on).

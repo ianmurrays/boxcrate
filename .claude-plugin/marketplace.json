@@ -1,0 +1,13 @@
+{
+  "name": "boxcrate",
+  "description": "The boxcrate agent skill, which drives a boxcrate install over SSH.",
+  "owner": {
+    "name": "ianmurrays"
+  },
+  "plugins": [
+    {
+      "name": "boxcrate",
+      "source": "./"
+    }
+  ]
+}

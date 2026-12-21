@@ -1,0 +1,7 @@
+{
+  "name": "boxcrate",
+  "description": "Teaches AI agents to drive a boxcrate install over SSH: create, use, copy, share and remove sandboxed VMs.",
+  "author": {
+    "name": "ianmurrays"
+  }
+}
