@@ -47,7 +47,7 @@ The `help --json` output lists every command with its usage; read it before your
 
 ## Create a VM
 
-`ssh boxcrate@boxcrate new [name] [--cpu N] [--memory GiB] [--disk GiB] [--image IMAGE] --json`. Defaults: 2 CPUs, 4 GiB memory, 20 GiB disk, and the image `images:ubuntu/24.04/cloud`; `--image` takes another Incus image alias, such as `images:debian/12/cloud`. Leave the name out and boxcrate picks one; read it from `name` in the output. A name is 1 to 58 lowercase letters, digits and hyphens, starting with a letter.
+`ssh boxcrate@boxcrate new [name] [--cpu N] [--memory GiB] [--disk GiB] [--image IMAGE] [--docker] --json`. Defaults: 2 CPUs, 4 GiB memory, 20 GiB disk, and the image `images:ubuntu/24.04/cloud`; `--image` takes another Incus image alias, such as `images:debian/12/cloud`. Leave the name out and boxcrate picks one; read it from `name` in the output. A name is 1 to 58 lowercase letters, digits and hyphens, starting with a letter.
 
 Give a setup script to install what the task needs. It runs once, as root, at first boot, and must be at most 64 KiB:
 
@@ -56,6 +56,8 @@ ssh boxcrate@boxcrate new myvm --setup-script /dev/stdin --json < setup.sh
 ```
 
 `new` returns once the VM has started, before it can take SSH: cloud-init first updates packages and installs sshd. Until then `ssh myvm@boxcrate` fails with errors such as `has no IPv4 address yet`, `read host key` or `not reachable over SSH (still booting?)`: retry every 10 seconds for up to 5 minutes. Stop at once on `is stopped` or `missing from the VM backend`. The setup script may still be running after SSH works: `ssh myvm@boxcrate cloud-init status --wait` blocks until it is done, then exits 0 when it finished, 2 when it finished with warnings, and 1 when it failed.
+
+`--docker` installs Docker (`docker.io`) at first boot, after sshd and before the setup script, and puts `ubuntu` in the `docker` group, so `docker` works without sudo. SSH can work before Docker is installed: wait with `cloud-init status --wait`. A failed Docker install does not fail cloud-init, which still exits 0. It only writes `boxcrate: Docker install failed` to `/var/log/cloud-init-output.log`. Check with `ssh myvm@boxcrate docker version` before you rely on it. The install needs `docker.io` in the image's archive, which Ubuntu and Debian images have.
 
 ## Work in a VM
 
