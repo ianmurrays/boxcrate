@@ -16,7 +16,7 @@ import (
 
 var newCmd = Command{
 	Name:    "new",
-	Args:    "[name] [--cpu N] [--memory GiB] [--disk GiB] [--image IMAGE] [--setup-script SCRIPT|/dev/stdin]",
+	Args:    "[name] [--cpu N] [--memory GiB] [--disk GiB] [--image IMAGE] [--docker] [--setup-script SCRIPT|/dev/stdin]",
 	Summary: "create and start a VM",
 }
 
@@ -33,6 +33,7 @@ var validName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,56}[a-z0-9])?$`)
 type newOptions struct {
 	cpu, memoryGiB, diskGiB int
 	image, setupScript      string
+	docker                  bool
 }
 
 func runNew(c *Call) error {
@@ -68,7 +69,7 @@ func runNew(c *Call) error {
 	}
 	spec := vm.Spec{
 		Name: name, CPU: o.cpu, MemoryGiB: o.memoryGiB, DiskGiB: o.diskGiB, Image: o.image,
-		AuthorizedKeys: keys, SetupScript: script,
+		AuthorizedKeys: keys, SetupScript: script, Docker: o.docker,
 	}
 	if err := c.VMs.Create(ctx, spec); err != nil {
 		// The VM may exist but have failed to start; remove it so no half-made VM is left behind.
@@ -92,6 +93,7 @@ func parseNew(argv []string) (newOptions, []string, error) {
 	fs.Var(gib{&o.memoryGiB}, "memory", "")
 	fs.Var(gib{&o.diskGiB}, "disk", "")
 	fs.StringVar(&o.image, "image", "", "")
+	fs.BoolVar(&o.docker, "docker", false, "")
 	fs.StringVar(&o.setupScript, "setup-script", "", "")
 	var args []string
 	for {

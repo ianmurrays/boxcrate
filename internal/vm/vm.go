@@ -29,6 +29,7 @@ type Spec struct {
 	Image              string   // "" is the backend's default image
 	AuthorizedKeys     []string // the Owner's keys, as authorized_keys lines, for the user ubuntu
 	SetupScript        string   // run once, as root, at first boot; "" for none
+	Docker             bool     // install Docker at first boot, before the setup script
 }
 
 // Backend creates and manages VMs.

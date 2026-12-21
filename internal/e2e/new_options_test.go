@@ -142,6 +142,26 @@ func TestNewVMGetsOwnerKeys(t *testing.T) {
 	if s.SetupScript != "" {
 		t.Errorf("setup script %q without --setup-script", s.SetupScript)
 	}
+	if s.Docker {
+		t.Error("docker without --docker")
+	}
+}
+
+func TestNewDocker(t *testing.T) {
+	h := Start(t)
+
+	// Before the name too: a bool flag must not take the name as its value.
+	if r := h.SSH("new", "--docker", "vm1"); r.Exit != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Exit, r.Stderr)
+	}
+	if !h.VMs.Spec("vm1").Docker {
+		t.Error("backend spec without Docker")
+	}
+	var list []lsVM
+	h.SSH("ls", "--json").JSON(t, &list)
+	if len(list) != 1 || list[0].Name != "vm1" {
+		t.Errorf("ls %v", list)
+	}
 }
 
 func TestNewSetupScriptInline(t *testing.T) {

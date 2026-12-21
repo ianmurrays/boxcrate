@@ -109,7 +109,7 @@ func (b *Backend) Create(ctx context.Context, s vm.Spec) error {
 			Config: map[string]string{
 				"limits.cpu":                strconv.Itoa(s.CPU),
 				"limits.memory":             fmt.Sprintf("%dGiB", s.MemoryGiB),
-				"cloud-init.user-data":      vm.UserData(b.authorizedKeys(s), s.SetupScript),
+				"cloud-init.user-data":      vm.UserData(b.authorizedKeys(s), s.SetupScript, s.Docker),
 				"cloud-init.network-config": networkConfig, // so a copy gets its own IP address
 			},
 			Devices: map[string]map[string]string{"root": root},

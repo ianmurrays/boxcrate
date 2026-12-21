@@ -210,8 +210,8 @@ func TestRealHost(t *testing.T) {
 	t.Cleanup(func() { realSSH(t, nil, "rm", name) }) // no-op if rm below succeeded
 
 	t.Run("new", func(t *testing.T) {
-		// A small VM with a setup script that records each run, so a second run would show.
-		out, _, err := realSSH(t, nil, "new", name, "--json", "--cpu", "1", "--memory", "2", "--disk", "12GiB",
+		// A small VM with Docker and a setup script that records each run, so a second run would show.
+		out, _, err := realSSH(t, nil, "new", name, "--json", "--cpu", "1", "--memory", "2", "--disk", "12GiB", "--docker",
 			"--setup-script", "'#!/bin/sh\necho ran >> /root/setup-ran\n'")
 		if err != nil {
 			t.Fatal(err)
@@ -385,6 +385,8 @@ func TestRealHost(t *testing.T) {
 			t.Errorf("ubuntu's authorized_keys: %q", got)
 		}
 		incusExec(t, name, "su", "-", "ubuntu", "-c", "sudo -n true")
+		// --docker: the daemon runs and ubuntu reaches it without sudo.
+		incusExec(t, name, "su", "-", "ubuntu", "-c", "docker info")
 
 		// The setup script runs only at first boot.
 		if out, err := exec.Command("incus", "restart", name).CombinedOutput(); err != nil {

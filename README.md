@@ -58,6 +58,7 @@ ssh boxcrate                          # help
 ssh boxcrate new                      # generated name; 2 vCPU, 4 GiB, 20 GiB, Ubuntu 24.04
 ssh boxcrate new web --cpu 4 --memory 8 --disk 40 --image images:debian/12/cloud
 ssh boxcrate new web --setup-script /dev/stdin < bootstrap.sh   # runs once at first boot
+ssh boxcrate new web --docker         # installs Docker (docker.io) at first boot; ubuntu is in the docker group
 ssh boxcrate ls                       # VMs, state, size, URLs and which are down
 ssh web@boxcrate                      # shell in the VM as ubuntu, passwordless sudo
 ssh web@boxcrate 'docker ps'          # one command, exit status passed back; scp, rsync and -L work too

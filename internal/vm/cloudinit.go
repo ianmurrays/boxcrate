@@ -8,10 +8,21 @@ import (
 // SetupScriptPath is where a VM's setup script is written before cloud-init runs it.
 const SetupScriptPath = "/var/lib/boxcrate/setup-script"
 
+// DockerInstall is the shell command that installs Docker for --docker and lets ubuntu use it.
+const DockerInstall = "DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io && usermod -aG docker ubuntu || echo 'boxcrate: Docker install failed' >&2"
+
 // UserData returns the cloud-init user-data every VM gets: sshd, which the default image lacks;
 // the user ubuntu with passwordless sudo and keys (authorized_keys lines); and, when script is not
-// empty, the setup script, which cloud-init runs once, as root, at the VM's first boot.
-func UserData(keys []string, script string) string {
+// empty, the setup script, which cloud-init runs once, as root, at the VM's first boot. With docker
+// it also installs Docker and adds ubuntu to the docker group, before the setup script runs.
+func UserData(keys []string, script string, docker bool) string {
+	var runcmd [][]string
+	if docker {
+		// Not in packages: cloud-init installs those in one transaction, so a failure here (no
+		// docker.io in a non-Debian image's archive) would also lose sshd, and sshd would wait for
+		// the whole Docker install. docker.io is in both Ubuntu's and Debian's archives.
+		runcmd = append(runcmd, []string{"sh", "-c", DockerInstall})
+	}
 	cfg := map[string]any{
 		"package_update": true,
 		"packages":       []string{"openssh-server"},
@@ -33,8 +44,11 @@ func UserData(keys []string, script string) string {
 			"encoding":    "b64",
 			"content":     base64.StdEncoding.EncodeToString([]byte(script)),
 		}}
-		// runcmd runs once per instance, at first boot.
-		cfg["runcmd"] = [][]string{{SetupScriptPath}}
+		runcmd = append(runcmd, []string{SetupScriptPath})
+	}
+	if runcmd != nil {
+		// runcmd runs once per instance, at first boot, after packages are installed.
+		cfg["runcmd"] = runcmd
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {
