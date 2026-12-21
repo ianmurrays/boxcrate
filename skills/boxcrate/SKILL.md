@@ -10,11 +10,27 @@ boxcrate hands out sandboxed VMs over SSH and gives each VM URLs for the service
 - `ssh boxcrate@boxcrate <command> --json` runs a command in the **Lobby**, the install's control endpoint.
 - `ssh <vm>@boxcrate [command]` runs a shell or a command in that VM, as `ubuntu` with passwordless sudo.
 
-Write the Lobby as `boxcrate@boxcrate`, never bare `ssh boxcrate`: bare SSH sends the local user name, and a VM named after that user takes the connection instead of the Lobby. If `boxcrate` doesn't resolve, the Owner's device is off the install's Mesh, or the install has another host name: ask the Owner.
+Write the Lobby as `boxcrate@boxcrate`, never bare `ssh boxcrate`: bare SSH sends the local user name, and a VM named after that user takes the connection instead of the Lobby.
+
+## Check the install first
+
+Before any other command, run:
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=10 boxcrate@boxcrate help --json
+```
+
+JSON output means the install works. Any other result: stop, tell the Owner which case it is and what fixes it, and wait for them. Setup needs root and the Owner's answers, so it is theirs to run.
+
+| SSH says | Cause | Tell the Owner |
+|---|---|---|
+| `Could not resolve hostname boxcrate` | No install yet, this device is not on the install's Mesh, or the install has another host name. | Set up a Host, a Linux machine with KVM, with `sudo boxcrate setup`; or join this device to the Mesh; or give the host name. |
+| `Connection timed out` or `Connection refused` | The Host is off, or the boxcrate daemon is not running. | Start the Host, or check `systemctl status boxcrate` on it. |
+| `Permission denied (publickey)` | This device's SSH key is not one of the Owner's keys. | From a device that already has access, run `ssh boxcrate@boxcrate key add` with this device's public key. |
 
 ## Commands
 
-`ssh boxcrate@boxcrate help --json` lists every command with its usage; read it before your first command. Pass `--json` on every Lobby command and parse the output: the text form is for people. The VM commands (`new`, `cp`, `share`) print the VM as JSON:
+The `help --json` output lists every command with its usage; read it before your first command. Pass `--json` on every Lobby command and parse the output: the text form is for people. The VM commands (`new`, `cp`, `share`) print the VM as JSON:
 
 ```json
 {"name": "vm1", "state": "running", "cpu": 2, "memory_gib": 4, "disk_gib": 20, "port": 8000,
