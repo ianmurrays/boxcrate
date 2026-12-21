@@ -42,6 +42,9 @@ func TestResizeStopsAVMThatIsNeitherRunningNorStopped(t *testing.T) {
 	if s := h.VMs.Spec("a"); s.CPU != 4 {
 		t.Errorf("backend spec %+v", s)
 	}
+	if st := lsState(t, h, "a"); st != "running" {
+		t.Errorf("state %s; resize must start the VM again", st)
+	}
 }
 
 func TestResizeShrinksCPUAndMemoryAndLeavesAStoppedVMStopped(t *testing.T) {
